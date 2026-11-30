@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.66] - 2026-11-30
+
+- Changed: a small internal cleanup with no visible effect. In eight places the plugin turns a hash or a random id into text, for example to name the file that remembers a project's tabs, a picture kept to be opened from the panel, or the keychain item of an added Claude account. Each place did it with formatting code of its own; they now all use the converter built into Java, which gives exactly the same text. New tests check several of these names character for character, so they cannot change between versions unnoticed. The plugin works exactly as before.
+
 ## [0.13.65] - 2026-11-27
 
 - Changed: a small internal cleanup with no visible effect. Three places in the plugin still called IDE functions that JetBrains has marked as outdated: looking up the project's folders when you open a folder named in the conversation, re-reading the files the agent has changed, and following the steps of a search through your conversations with AI. They now call the functions that took their place, which do exactly the same thing in every IDE version the plugin supports. The plugin works exactly as before.
@@ -1179,7 +1183,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.65...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...HEAD
+[0.13.66]: https://github.com/crmapache/amazing-claude-code/compare/0.13.65...0.13.66
 [0.13.65]: https://github.com/crmapache/amazing-claude-code/compare/0.13.64...0.13.65
 [0.13.64]: https://github.com/crmapache/amazing-claude-code/compare/0.13.63...0.13.64
 [0.13.63]: https://github.com/crmapache/amazing-claude-code/compare/0.13.62...0.13.63
