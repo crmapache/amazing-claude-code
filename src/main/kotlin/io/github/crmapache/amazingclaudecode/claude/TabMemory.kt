@@ -10,6 +10,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.HexFormat
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -218,9 +219,7 @@ internal class TabMemory(
         fun fileFor(basePath: String?, root: File = File(PathManager.getSystemPath(), "amazing-claude-code/tabs")): File {
             val path = basePath.orEmpty()
             val name = File(path).name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifEmpty { "project" }
-            val hash = MessageDigest.getInstance("SHA-256").digest(path.toByteArray())
-                .take(8)
-                .joinToString("") { "%02x".format(it) }
+            val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(path.toByteArray()), 0, 8)
             return File(root, "$name-$hash.json")
         }
 

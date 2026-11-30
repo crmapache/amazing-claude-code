@@ -6,6 +6,7 @@ import com.intellij.openapi.diagnostic.thisLogger
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 
 /**
  * Anything pasted into the panel that has bytes but no file: a screenshot off the clipboard, a document
@@ -75,7 +76,7 @@ internal object PastedFiles {
         sweep(folder, now)
 
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        val name = digest.take(8).joinToString("") { "%02x".format(it) }
+        val name = HexFormat.of().formatHex(digest, 0, 8)
         val extension = EXTENSIONS[mediaType.lowercase().substringBefore(';').trim()] ?: "png"
         val file = File(folder, "picture-$name.$extension")
 

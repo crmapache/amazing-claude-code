@@ -165,6 +165,9 @@ class TabMemoryTest {
         assertNotEquals(one, two)
         assertTrue(one.name.startsWith("repo-"))
         assertEquals(one, TabMemory.fileFor("/work/repo", root))
+        // The exact name, worked out apart from the plugin: the first eight bytes of SHA-256 over the path, in
+        // lowercase hex. A name that drifted between versions would open every project with no tabs at all.
+        assertEquals(File(root, "repo-ddc5e473a09bd156.json"), one)
     }
 
     /* A tab closed by mistake a minute before the IDE went down is the one somebody reaches for after it is up. */

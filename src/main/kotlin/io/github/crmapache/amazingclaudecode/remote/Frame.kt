@@ -2,6 +2,7 @@ package io.github.crmapache.amazingclaudecode.remote
 
 import java.nio.ByteBuffer
 import java.util.Base64
+import java.util.HexFormat
 
 /**
  * The envelope the relay sees, and the only part of a message it can read.
@@ -124,5 +125,5 @@ internal object Frame {
 
     /** The first four bytes, for a log line - never the whole address, and never a body. */
     fun addressHint(address: ByteArray): String =
-        address.take(4).joinToString("") { "%02x".format(it) }
+        HexFormat.of().formatHex(address, 0, minOf(address.size, 4))
 }

@@ -290,6 +290,9 @@ class AccountStoreTest {
         assertTrue(name.startsWith("Claude Code-credentials-"))
         // Eight hex characters of a digest over the literal path - which is why a drawer is never renamed.
         assertEquals(8, name.removePrefix("Claude Code-credentials-").length)
+        // The exact name, worked out apart from the plugin: lowercase hex of SHA-256 over the path. A name
+        // that drifted would delete nothing when an account is forgotten, and leave its credential behind.
+        assertEquals("Claude Code-credentials-af80e696", name)
 
         // A drawer we would refuse has no keychain item worth deleting, and guessing one risks deleting
         // the shared item that holds the person's own ordinary sign-in.
@@ -321,6 +324,9 @@ class AccountStoreTest {
         assertTrue(personal != atWork)
         assertEquals(personal, AccountStore.keyOf("someone@example.com", ""))
         assertEquals(16, personal.length)
+        // Worked out apart from the plugin. Records written by earlier versions carry this key as their id,
+        // so it must not drift between versions.
+        assertEquals("1dd1b783ef917037", personal)
     }
 
     /**

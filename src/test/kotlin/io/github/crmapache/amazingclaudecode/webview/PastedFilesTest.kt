@@ -101,6 +101,8 @@ class PastedFilesTest {
 
             assertEquals(first, again)
             assertTrue(first.name.startsWith("picture-") && first.name.endsWith(".png"))
+            // The first eight bytes of SHA-256 over the picture, in lowercase hex, worked out apart from the plugin.
+            assertEquals("picture-039058c6f2c0cb49.png", first.name)
             assertTrue(other.name.endsWith(".jpg"))
             assertTrue(first != other)
             assertTrue(byteArrayOf(1, 2, 3).contentEquals(first.readBytes()))

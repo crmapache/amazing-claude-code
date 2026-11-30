@@ -5,6 +5,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.Normalizer
+import java.util.HexFormat
 
 /**
  * Several Claude accounts on one machine, and the one variable that keeps them apart.
@@ -266,7 +267,7 @@ internal object AccountStore {
         val bytes = ByteArray(STORE_NAME_BYTES)
         SecureRandom().nextBytes(bytes)
 
-        return "s-" + bytes.joinToString("") { "%02x".format(it) }
+        return "s-" + HexFormat.of().formatHex(bytes)
     }
 
     /**
@@ -321,7 +322,7 @@ internal object AccountStore {
         val bytes = ByteArray(ID_LENGTH / 2)
         SecureRandom().nextBytes(bytes)
 
-        return bytes.joinToString("") { "%02x".format(it) }
+        return HexFormat.of().formatHex(bytes)
     }
 
     /**
@@ -345,9 +346,7 @@ internal object AccountStore {
     }
 
     private fun sha256Hex(text: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(text.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))
 
     /** The CLI's own rule for a usable login name, and its own fallback when it does not hold. */
     private val SAFE_USER_NAME = Regex("^[A-Za-z0-9._-]+$")
