@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.67] - 2026-12-02
+
+- Changed: a small maintenance update with no visible effect. The plugin is now built with Gradle 9.5.1, the bugfix release of the build tool it was built with before, and the project's Gradle wrapper now checks the downloaded build tool against its published checksum before running it. The code that ships in the plugin compiles to exactly the same classes as before. The plugin works exactly as before.
+
 ## [0.13.66] - 2026-11-30
 
 - Changed: a small internal cleanup with no visible effect. In eight places the plugin turns a hash or a random id into text, for example to name the file that remembers a project's tabs, a picture kept to be opened from the panel, or the keychain item of an added Claude account. Each place did it with formatting code of its own; they now all use the converter built into Java, which gives exactly the same text. New tests check several of these names character for character, so they cannot change between versions unnoticed. The plugin works exactly as before.
@@ -1183,7 +1187,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...HEAD
+[0.13.67]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...0.13.67
 [0.13.66]: https://github.com/crmapache/amazing-claude-code/compare/0.13.65...0.13.66
 [0.13.65]: https://github.com/crmapache/amazing-claude-code/compare/0.13.64...0.13.65
 [0.13.64]: https://github.com/crmapache/amazing-claude-code/compare/0.13.63...0.13.64
