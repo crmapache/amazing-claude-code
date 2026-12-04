@@ -1,6 +1,7 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
 import io.github.crmapache.amazingclaudecode.claude.CommandHint
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -230,7 +231,7 @@ class ScenarioAuthorTest {
         val output = """{"type":"result","subtype":"error","is_error":true,"result":"Credit balance is too low"}"""
 
         assertNull(ScenarioAuthor.parse(output))
-        assertEquals("Credit balance is too low", ScenarioAuthor.errorIn(output))
+        assertEquals("Credit balance is too low", OneOffAnswer.errorIn(output))
     }
 
     @Test
@@ -238,7 +239,7 @@ class ScenarioAuthorTest {
         val output = """{"type":"result","subtype":"success","is_error":false,"result":"I would rather not."}"""
 
         assertNull(ScenarioAuthor.parse(output))
-        assertNull(ScenarioAuthor.errorIn(output))
+        assertNull(OneOffAnswer.errorIn(output))
     }
 
     /**

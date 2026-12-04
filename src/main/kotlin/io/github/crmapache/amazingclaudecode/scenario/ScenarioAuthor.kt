@@ -6,16 +6,15 @@ import io.github.crmapache.amazingclaudecode.claude.ClaudeCli
 import io.github.crmapache.amazingclaudecode.claude.ClaudeExecutable
 import io.github.crmapache.amazingclaudecode.claude.CommandHint
 import io.github.crmapache.amazingclaudecode.claude.ModelNames
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import io.github.crmapache.amazingclaudecode.claude.SettingSources
 import io.github.crmapache.amazingclaudecode.claude.addIfSupported
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -235,7 +234,7 @@ internal object ScenarioAuthor {
                     when (val written = parse(output)) {
                         // The CLI's own word on what went wrong when it has one - a sign-in, a limit -
                         // rather than ours about the shape of an answer that never arrived.
-                        null -> onError(errorIn(output) ?: "Claude Code answered with something that is not a scenario.")
+                        null -> onError(OneOffAnswer.errorIn(output) ?: "Claude Code answered with something that is not a scenario.")
                         else -> onResult(written)
                     }
                 },
@@ -386,17 +385,17 @@ Two or three stages and a handful of cards is a scenario somebody will actually 
      * failure worth saying rather than an empty form to hand somebody.
      */
     internal fun parse(output: String, now: Long = System.currentTimeMillis()): Scenario? {
-        val envelope = resultLine(output)
+        val envelope = OneOffAnswer.envelope(output)
         if (envelope == null) {
             // No envelope at all: an older CLI that does not know --output-format printed the answer
             // bare. The text is then the whole of the output, and it is read exactly the same way.
-            return objectIn(output)?.let { scenarioOf(it, now) }
+            return OneOffAnswer.objectIn(output)?.let { scenarioOf(it, now) }
         }
 
         if (envelope["is_error"]?.jsonPrimitive?.booleanOrNull == true) return null
 
         val text = (envelope["result"] as? JsonPrimitive)?.contentOrNull ?: return null
-        val answer = (envelope["structured_output"] as? JsonObject) ?: objectIn(text) ?: return null
+        val answer = (envelope["structured_output"] as? JsonObject) ?: OneOffAnswer.objectIn(text) ?: return null
 
         return scenarioOf(answer, now)
     }
@@ -536,38 +535,6 @@ Two or three stages and a handful of cards is a scenario somebody will actually 
      */
     private fun usableName(raw: String?): String? =
         raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_NAME_CHARS && ScenarioRules.NAME_RE.matches(it) }
-
-    /** The error the CLI put into its envelope, when it did - for the strip over the field. */
-    internal fun errorIn(output: String): String? {
-        val envelope = resultLine(output) ?: return null
-        if (envelope["is_error"]?.jsonPrimitive?.booleanOrNull != true) return null
-        return (envelope["result"] as? JsonPrimitive)?.contentOrNull
-    }
-
-    /**
-     * The envelope the CLI wraps its outcome in, when there is one.
-     *
-     * Whole first, then line by line: `--output-format json` answers with one object (measured on 2.1.261,
-     * a single line, but nothing promises it stays one), and a CLI that does not know the flag answers with
-     * the model's text alone. Line by line is what reads a streamed answer, should this ever ask for one.
-     */
-    private fun resultLine(output: String): JsonObject? {
-        val whole = runCatching { Json.parseToJsonElement(output.trim()).jsonObject }.getOrNull()
-        if (whole?.get("type")?.jsonPrimitive?.contentOrNull == "result") return whole
-
-        return output.lineSequence()
-            .filter { it.startsWith("{") }
-            .mapNotNull { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
-            .lastOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "result" }
-    }
-
-    /** The first JSON object inside a text - whatever the model wrapped it in. */
-    private fun objectIn(text: String): JsonObject? {
-        val start = text.indexOf('{')
-        val end = text.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching { Json.parseToJsonElement(text.substring(start, end + 1)).jsonObject }.getOrNull()
-    }
 
     private fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
 

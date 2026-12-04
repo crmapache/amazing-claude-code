@@ -8,6 +8,7 @@ import com.intellij.openapi.util.Key
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.crmapache.amazingclaudecode.claude.ClaudeCli
 import io.github.crmapache.amazingclaudecode.claude.ClaudeExecutable
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import io.github.crmapache.amazingclaudecode.claude.addIfSupported
 import java.io.File
 import java.nio.file.Path
@@ -191,7 +192,7 @@ internal object AiSearch {
                     when (val answer = parse(output)) {
                         // The CLI's own word on what went wrong when it has one - a sign-in, a limit -
                         // rather than ours about the shape of the answer.
-                        null -> onError(errorIn(output) ?: "Claude Code answered with something that is not a list of hits.")
+                        null -> onError(OneOffAnswer.errorIn(output) ?: "Claude Code answered with something that is not a list of hits.")
                         else -> onResult(answer)
                     }
                 },
@@ -298,13 +299,13 @@ Best match first, at most ten, and none at all - {"hits": []} - when nothing gen
      * out - which is a failure worth saying rather than an empty list.
      */
     internal fun parse(output: String): List<AiHit>? {
-        val envelope = resultLine(output) ?: return null
+        val envelope = OneOffAnswer.envelope(output) ?: return null
 
         val text = envelope["result"]?.let { (it as? JsonPrimitive)?.contentOrNull } ?: return null
         if (envelope["is_error"]?.jsonPrimitive?.booleanOrNull == true) return null
 
         val structured = (envelope["structured_output"] as? JsonObject)
-        val answer = structured ?: objectIn(text) ?: return null
+        val answer = structured ?: OneOffAnswer.objectIn(text) ?: return null
 
         val hits = answer["hits"]?.let { runCatching { it.jsonArray }.getOrNull() } ?: return null
         return hits.mapNotNull { element ->
@@ -313,34 +314,6 @@ Best match first, at most ten, and none at all - {"hits": []} - when nothing gen
             val uuid = hit.string("uuid") ?: return@mapNotNull null
             AiHit(conversation.trim(), uuid.trim(), hit.string("reason").orEmpty().trim())
         }
-    }
-
-    /** The error the CLI put into its envelope, when it did - for the strip under the field. */
-    internal fun errorIn(output: String): String? {
-        val envelope = resultLine(output) ?: return null
-        if (envelope["is_error"]?.jsonPrimitive?.booleanOrNull != true) return null
-        return (envelope["result"] as? JsonPrimitive)?.contentOrNull
-    }
-
-    /**
-     * The one line of the stream that holds the outcome.
-     *
-     * The run is streamed (see the flags above), so what comes back is a stack of lines - every step the
-     * model took - with the answer last. Taken from the end rather than the beginning: everything before
-     * it is the working, and only this line says how it ended.
-     */
-    private fun resultLine(output: String): JsonObject? =
-        output.lineSequence()
-            .filter { it.startsWith("{") }
-            .mapNotNull { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
-            .lastOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "result" }
-
-    /** The first JSON object inside a text - whatever the model wrapped it in. */
-    private fun objectIn(text: String): JsonObject? {
-        val start = text.indexOf('{')
-        val end = text.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching { Json.parseToJsonElement(text.substring(start, end + 1)).jsonObject }.getOrNull()
     }
 
     private fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull

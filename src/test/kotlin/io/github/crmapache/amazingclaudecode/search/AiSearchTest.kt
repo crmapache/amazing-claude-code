@@ -1,5 +1,6 @@
 package io.github.crmapache.amazingclaudecode.search
 
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,7 +76,7 @@ class AiSearchTest {
 
     @Test
     fun `the error out of the envelope is the one line worth showing`() {
-        assertEquals("Not logged in", AiSearch.errorIn(envelope("\"Not logged in\"", error = true)))
-        assertNull(AiSearch.errorIn(envelope("\"fine\"")))
+        assertEquals("Not logged in", OneOffAnswer.errorIn(envelope("\"Not logged in\"", error = true)))
+        assertNull(OneOffAnswer.errorIn(envelope("\"fine\"")))
     }
 }
