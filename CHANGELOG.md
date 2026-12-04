@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.68] - 2026-12-04
+
+- Changed: a small internal cleanup with no visible effect. Two features ask Claude Code a one-off question in the background: the search through your conversations with AI, and writing a new scenario from a sentence. Each of them read Claude Code's answer with its own copy of the same code; they now share one, so both read the answer the same way, and new tests check that reading on its own. The plugin works exactly as before.
+
 ## [0.13.67] - 2026-12-02
 
 - Changed: a small maintenance update with no visible effect. The plugin is now built with Gradle 9.5.1, the bugfix release of the build tool it was built with before, and the project's Gradle wrapper now checks the downloaded build tool against its published checksum before running it. The code that ships in the plugin compiles to exactly the same classes as before. The plugin works exactly as before.
@@ -1187,7 +1191,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.68...HEAD
+[0.13.68]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...0.13.68
 [0.13.67]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...0.13.67
 [0.13.66]: https://github.com/crmapache/amazing-claude-code/compare/0.13.65...0.13.66
 [0.13.65]: https://github.com/crmapache/amazing-claude-code/compare/0.13.64...0.13.65
