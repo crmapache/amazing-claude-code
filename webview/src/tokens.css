@@ -297,6 +297,20 @@
   --acc-neutral-16: rgb(var(--acc-ch-mist) / 16%);
   --acc-neutral-32: rgb(var(--acc-ch-mist) / 32%);
 
+  /* --- The colours of a code block in an answer (see .codeBlock) -----------
+     Families rather than languages: a keyword is a keyword in Dart and in bash. Each one is a step of the
+     palette, so the light theme recolours them with everything else, and palette.test.ts holds every one
+     of them readable on the block in both themes. Comments stay a step of text - quieter than the code,
+     not a colour of their own. */
+  --acc-code-keyword: var(--acc-c-iris-2);
+  --acc-code-string: var(--acc-c-mint-2);
+  --acc-code-number: var(--acc-c-copper-2);
+  --acc-code-type: var(--acc-c-sand-2);
+  --acc-code-function: var(--acc-c-moon-2);
+  --acc-code-tag: var(--acc-c-rose-3);
+  --acc-code-meta: var(--acc-c-aqua-2);
+  --acc-code-comment: var(--acc-fg-faint);
+
   /* --- A collapsed paste from the clipboard --------------------------------
      It has no colour of its own on purpose: no entity stands behind that chip, it is simply text that was
      folded up - and coloured it would promise more than there is, standing in one row with a file, an

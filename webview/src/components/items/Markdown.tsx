@@ -1,5 +1,5 @@
 import { Reveal } from 'smooth-stream-text/react'
-import { createElement, useEffect, useState } from 'react'
+import { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { fileRef } from '../../feed/paths'
 import { parseInline } from '../../feed/markdown'
 import type { Paragraph, TableAlign, TableData, TextPart } from '../../feed/types'
@@ -11,6 +11,15 @@ import { pastMenu } from '../Menu'
 import s from '../feed.module.css'
 import { useKnownFiles, useMissingFiles, useOpenFile } from '../../hooks/useOpenFile'
 import { useT } from '../../i18n'
+import {
+  highlight,
+  highlightVersion,
+  languageOf,
+  loadLanguage,
+  sliceTokens,
+  subscribeHighlight,
+  type Token,
+} from '../../highlight'
 
 /**
  * Parsed markdown on screen - one and the same for the agent's answer and for a plan.
@@ -61,7 +70,7 @@ const ParagraphView = ({
     // cleaning the whole account away around it afterwards.
     return (
       <div className={s.codeBlockWrap}>
-        <CodeBlock code={code} reveal={reveal} />
+        <CodeBlock code={code} info={paragraph.info} reveal={reveal} />
         <CopyButton text={code} className={s.codeCopy} title={t.feed.copyBlock} />
       </div>
     )
@@ -271,12 +280,60 @@ const PlainText = ({ text, reveal }: { text: string; reveal: boolean }) => {
  * Asked for "a flat list of files" the agent answers with a block of paths, and that block is the most
  * literal list of files there is - every line of it worth a click.
  *
- * The reveal wave is given up on a block that holds paths: it takes a plain string to run over, and a
- * fraction of a second of animation is a poor trade for a list one cannot click. A block without paths -
- * a command, a snippet - keeps it.
+ * A block whose fence names a language is coloured as that language (see highlight/index.ts), once the
+ * language has arrived - until then, and for a fence that names nothing, it is the plain text it always
+ * was. The paths inside a coloured block stay buttons, each one wrapping its own stretch of the colours.
+ *
+ * The reveal wave is given up on a block that holds paths or colours: it takes a plain string to run
+ * over, and a fraction of a second of animation is a poor trade for a list one cannot click or code one
+ * cannot read at a glance. A plain block without paths keeps it.
  */
-const CodeBlock = ({ code, reveal }: { code: string; reveal: boolean }) => {
+const CodeBlock = ({ code, info, reveal }: { code: string; info?: string; reveal: boolean }) => {
   const runs = withPathLinks(code, useOpenFile(), useKnownFiles())
+  const language = languageOf(info)
+
+  // The language lands once, after the first draw. This is how a block hears about it - and only a block
+  // does, as with a formula: held higher up, the arrival would redraw the whole panel.
+  const arrivals = useSyncExternalStore(subscribeHighlight, highlightVersion)
+  useEffect(() => {
+    if (language) loadLanguage(language)
+  }, [language])
+
+  // Kept between renders with the same text: the block redraws for reasons of its own (the files the
+  // project knows, the reveal of the paragraph around it), and a long block is not worth cutting again.
+  const tokens = useMemo(
+    () => (language ? highlight(code, language) : null),
+    // `arrivals` is not read inside: it is what turns the null of a language still on its way into tokens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [code, language, arrivals],
+  )
+
+  if (tokens) {
+    if (!runs) {
+      return (
+        <pre className={s.codeBlock}>
+          <CodeTokens tokens={tokens} />
+        </pre>
+      )
+    }
+
+    let at = 0
+    return (
+      <pre className={s.codeBlock}>
+        {runs.map((run, index) => {
+          const stretch = sliceTokens(tokens, at, (at += run.text.length))
+          return run.ref ? (
+            <PathLink key={index} run={run}>
+              <CodeTokens tokens={stretch} />
+            </PathLink>
+          ) : (
+            <CodeTokens key={index} tokens={stretch} />
+          )
+        })}
+      </pre>
+    )
+  }
+
   if (!runs) {
     return (
       <Piece reveal={reveal} as="pre" className={s.codeBlock}>
@@ -298,6 +355,26 @@ const CodeBlock = ({ code, reveal }: { code: string; reveal: boolean }) => {
   )
 }
 
+/**
+ * The tokens of a coloured block, nested as highlight.js nested them.
+ *
+ * The scope travels whole in an attribute (`title.function.invoke`) and the stylesheet picks the colour by
+ * its beginning (see .codeBlock in feed.module.css): a scope a future version invents still lands on the
+ * colour of its family, where a lookup table here would leave it uncoloured.
+ */
+const CodeTokens = ({ tokens }: { tokens: Token[] }) => (
+  <>
+    {tokens.map((token, index) =>
+      typeof token === 'string' ? (
+        token
+      ) : (
+        <span key={index} data-acc-hl={token.scope}>
+          <CodeTokens tokens={token.children} />
+        </span>
+      ),
+    )}
+  </>
+)
 
 
 /** How long the copied highlight is held before the ordinary look returns. */

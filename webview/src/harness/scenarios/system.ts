@@ -1193,6 +1193,61 @@ export const scenariosSystem: Scenario[] = [
       ),
       turnResult(2600),
     ]),
+    /**
+     * Code in the colours of its language (see highlight/index.ts). Worth looking at: Dart, JSON and bash
+     * each coloured as themselves, the path in the bash line still a button that opens the file, the
+     * fence that names nothing left plain - and the same blocks in the light theme.
+     *
+     * Every language is fetched the first time a block in it is drawn: a block stands plain for a frame
+     * and takes its colours when the language arrives.
+     */
+    checkpoint('The user asks for a Flutter widget', [
+      user('Give me a minimal stateless widget, its pubspec entry, and the command to test it'),
+      wait(500),
+    ]),
+    checkpoint('Code coloured by its language', [
+      ...textReply(
+        [
+          'The widget:',
+          '',
+          '```dart',
+          "import 'package:flutter/material.dart';",
+          '',
+          '/// A greeting that knows who it greets.',
+          'class Greeting extends StatelessWidget {',
+          '  const Greeting({super.key, required this.name});',
+          '',
+          '  final String name;',
+          '',
+          '  @override',
+          '  Widget build(BuildContext context) {',
+          "    return Text('Hello, $name!', textScaler: const TextScaler.linear(1.5));",
+          '  }',
+          '}',
+          '```',
+          '',
+          'The dependency, as `flutter pub deps --json` reports it:',
+          '',
+          '```json',
+          '{ "name": "flutter_test", "version": "0.0.0", "dev": true, "dependencies": [] }',
+          '```',
+          '',
+          'And the test run:',
+          '',
+          '```bash',
+          '# Only the widget tests, without the integration suite',
+          'flutter test test/widget_test.dart --reporter=expanded',
+          '```',
+          '',
+          'A fence that names no language stays as it was:',
+          '',
+          '```',
+          'class NotColoured {}',
+          '```',
+        ].join('\n'),
+      ),
+      turnResult(2900),
+    ]),
   ]),
 
   /**

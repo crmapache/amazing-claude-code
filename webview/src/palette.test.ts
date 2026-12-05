@@ -104,6 +104,18 @@ const COLOURED_WORDS = [
 ]
 const WORD_GROUNDS = ['bg', 'bg-raised', 'bg-card', 'bg-panel']
 
+/** The colours of a coloured code block (see .codeBlock in feed.module.css). */
+const CODE_COLOURS = [
+  'code-keyword',
+  'code-string',
+  'code-number',
+  'code-type',
+  'code-function',
+  'code-tag',
+  'code-meta',
+  'code-comment',
+]
+
 /** The fills a word or an icon stands on in --acc-on-accent. */
 const FILLS = ['accent', 'accent-hover', 'accent-active', 'branch', 'warn', 'ok', 'bad', 'agent', 'orange', 'extra']
 
@@ -117,6 +129,11 @@ describe('the light theme', () => {
 
   it('keeps every coloured word as readable on the panel, the cards and the menu', () => {
     expect(regressions(pairs(COLOURED_WORDS, WORD_GROUNDS))).toEqual([])
+  })
+
+  /* The ground of a code block is the deepest surface but one, and every colour of the code stands on it. */
+  it('keeps every colour of a code block as readable on the block', () => {
+    expect(regressions(pairs(CODE_COLOURS, ['bg-deep']))).toEqual([])
   })
 
   it('keeps what stands on a filled button as readable', () => {
