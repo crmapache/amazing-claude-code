@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { highlight, highlightVersion, languageOf, loadLanguage, subscribeHighlight, type Token } from './index'
+import {
+  highlight,
+  highlightVersion,
+  languageOf,
+  loadLanguage,
+  sliceTokens,
+  subscribeHighlight,
+  type Token,
+} from './index'
 import { ALIASES, LANGUAGES, REQUIRES } from './languages'
 
 /**
@@ -96,6 +104,16 @@ describe('highlight', () => {
     for (const code of ["final a = 'unfinished", '/* never closed\nvoid f() {', 'a < b && c > d', '']) {
       expect(text(highlight(code, 'dart')!)).toBe(code)
     }
+  })
+
+  it('cuts out a stretch of the block with every character keeping its scope', () => {
+    const tokens: Token[] = ['cd ', { scope: 'string', children: ['"lib/', { scope: 'subst', children: ['$x'] }, '"'] }, ';']
+
+    expect(sliceTokens(tokens, 4, 10)).toEqual([
+      { scope: 'string', children: ['lib/', { scope: 'subst', children: ['$x'] }] },
+    ])
+    expect(sliceTokens(tokens, 0, 3)).toEqual(['cd '])
+    expect(text(sliceTokens(tokens, 2, 12))).toBe(' "lib/$x";')
   })
 
   it('registers what a language colours inside itself along with it', async () => {

@@ -133,6 +133,35 @@ export const highlight = (code: string, name: string): Token[] | null => {
   }
 }
 
+/**
+ * The tokens that cover the characters from `from` to `to` of the block, nesting kept.
+ *
+ * A path inside a coloured block is a button of its own (see CodeBlock), and its stretch of the text cuts
+ * across the tokens however it likes - `lib/src/app.dart` in a bash line is a string token, a path in a
+ * comment is half a comment. Cutting the tree rather than the text keeps every character its colour on
+ * either side of the cut.
+ */
+export const sliceTokens = (tokens: Token[], from: number, to: number): Token[] => {
+  const out: Token[] = []
+  let at = 0
+
+  for (const token of tokens) {
+    const start = at
+    at += lengthOf(token)
+    if (at <= from || start >= to) continue
+
+    out.push(
+      typeof token === 'string'
+        ? token.slice(Math.max(from - start, 0), to - start)
+        : { scope: token.scope, children: sliceTokens(token.children, from - start, to - start) },
+    )
+  }
+  return out
+}
+
+const lengthOf = (token: Token): number =>
+  typeof token === 'string' ? token.length : token.children.reduce((sum, child) => sum + lengthOf(child), 0)
+
 /** A node of highlight.js's own tree: text, or a scope - possibly none - with its children. */
 type TreeNode = { scope?: string; children: (string | TreeNode)[] }
 
