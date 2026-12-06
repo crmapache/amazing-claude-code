@@ -889,6 +889,7 @@ export const fr: Dict = {
     errorOff: 'La saisie vocale est désactivée sur la machine où tourne cette conversation - activez-la là-bas, dans Paramètres.',
     errorMicrophone: 'Le micro n’a pas pu s’ouvrir. Une autre application le retient peut-être.',
     errorKey: 'Deepgram a refusé la clé. Vérifiez-la dans l’écran Saisie vocale.',
+    errorGrant: 'Deepgram a refusé d’émettre le jeton du téléphone. Sur la machine où tourne cette conversation, ajoutez une clé avec le rôle Member ou supérieur - Paramètres, Saisie vocale.',
     errorNetwork: 'Impossible de joindre Deepgram. Vérifiez le réseau et réessayez.',
     errorGeneral: 'La dictée s’est arrêtée. Réessayez.',
   },

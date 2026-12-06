@@ -885,6 +885,7 @@ export const pt: Dict = {
     errorOff: 'A entrada por voz está desligada na máquina onde esta conversa roda - ligue lá, em Configurações.',
     errorMicrophone: 'O microfone não abriu. Outro aplicativo pode estar com ele.',
     errorKey: 'A Deepgram recusou a chave. Confira na tela de entrada por voz.',
+    errorGrant: 'A Deepgram não emitiu o token para o telefone. Na máquina onde esta conversa roda, adicione uma chave com a função Member ou superior - Configurações, Entrada por voz.',
     errorNetwork: 'Não deu para falar com a Deepgram. Verifique a rede e tente de novo.',
     errorGeneral: 'O ditado parou. Tente de novo.',
   },

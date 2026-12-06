@@ -36,6 +36,12 @@ internal object VoiceGrant {
     private const val TTL_SECONDS = 60
 
     /**
+     * The key transcribes but may not mint a token (see DeepgramAccount.Grant.Forbidden). Its own code
+     * rather than `key`: the fix is a key with the member role, not a check of the one that works at the desk.
+     */
+    const val GRANT_FORBIDDEN = "grant"
+
+    /**
      * Hands whoever asked a token, or says why not. [emit] addresses the answer back to the one device
      * that asked - a grant is a dialogue somebody opened, of no interest to the others watching this
      * project - and [id] names the press it belongs to, because it can outlive it: a phone that let go
@@ -83,6 +89,7 @@ internal object VoiceGrant {
                     }
 
                     DeepgramAccount.Grant.Rejected -> refusal(id, DeepgramStream.KEY_REFUSED)
+                    DeepgramAccount.Grant.Forbidden -> refusal(id, GRANT_FORBIDDEN)
                     DeepgramAccount.Grant.Failed -> refusal(id, DeepgramStream.UNREACHABLE)
                 },
             )
@@ -92,9 +99,9 @@ internal object VoiceGrant {
     /**
      * Why not, as a code the phone says in its own language (see feed/voice.ts).
      *
-     * Mostly the same codes a dictation at the desk fails with, plus one that only ever reaches a phone:
-     * `off` - the feature is switched off on the machine this conversation runs on. At the desk that
-     * state has no button to press, so nobody there can arrive at it.
+     * Mostly the same codes a dictation at the desk fails with, plus two that only ever reach a phone:
+     * `off` - the feature is switched off on the machine this conversation runs on, a state that has no
+     * button to press at the desk - and [GRANT_FORBIDDEN], because the desk never asks for a token.
      */
     private fun refusal(id: String, reason: String): JsonObject = buildJsonObject {
         put("type", "voiceGrant")

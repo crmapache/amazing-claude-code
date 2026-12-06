@@ -888,6 +888,7 @@ export const de: Dict = {
     errorOff: 'Auf dem Rechner, auf dem dieses Gespräch läuft, ist die Spracheingabe aus - dort in den Einstellungen einschalten.',
     errorMicrophone: 'Das Mikrofon ließ sich nicht öffnen. Vielleicht hält es gerade eine andere Anwendung.',
     errorKey: 'Deepgram hat den Schlüssel abgelehnt. Prüfe ihn im Bildschirm Spracheingabe.',
+    errorGrant: 'Deepgram hat kein Token für das Telefon ausgestellt. Auf dem Rechner, auf dem dieses Gespräch läuft, einen Schlüssel mit der Rolle Member oder höher hinterlegen - Einstellungen, Spracheingabe.',
     errorNetwork: 'Deepgram war nicht erreichbar. Netzwerk prüfen und erneut versuchen.',
     errorGeneral: 'Das Diktat wurde abgebrochen. Versuch es noch einmal.',
   },

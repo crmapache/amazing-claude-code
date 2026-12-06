@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Chip, UserToken } from './types'
-import { voiceAppend, voiceGhost, voiceJoin } from './voice'
+import { en } from '../i18n/en'
+import { voiceAppend, voiceGhost, voiceJoin, voiceMessage } from './voice'
 
 const text = (value: string): UserToken => ({ kind: 'text', value })
 
@@ -89,5 +90,17 @@ describe('the grey tail beside the caret', () => {
   /** A ghost that blinks in and out on every breath is worse than no ghost at all. */
   it('says nothing while there is nothing to say', () => {
     expect(voiceGhost('   ')).toBe('')
+  })
+})
+
+describe('a dictation error in words', () => {
+  /**
+   * A key without the member role transcribes at the desk and is refused the phone's token. Told "Deepgram
+   * refused the key", people replaced a key that works; the phone has to say what is actually missing.
+   */
+  it('tells a key that may not mint the phone token apart from a refused key', () => {
+    expect(voiceMessage(en, 'grant', true)).toBe(en.voice.errorGrant)
+    expect(voiceMessage(en, 'key', true)).toBe(en.voice.errorKey)
+    expect(en.voice.errorGrant).not.toBe(en.voice.errorKey)
   })
 })
