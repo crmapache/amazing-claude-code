@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.69] - 2026-12-07
+
+- Changed: a small internal update with no visible effect. To list the files a turn changed under its answer, the plugin keeps git snapshots of the project in a folder of its own, apart from your repository. New tests now check that keeping directly: a lock left behind by an interrupted git does not block the next snapshot, snapshots of projects not opened for two weeks are cleared away, a file over 8 MB is skipped without upsetting the files read after it, and a git that is missing or never answers is given up on after its time limit. The plugin's own code is unchanged. The plugin works exactly as before.
+
 ## [0.13.68] - 2026-12-04
 
 - Changed: a small internal cleanup with no visible effect. Two features ask Claude Code a one-off question in the background: the search through your conversations with AI, and writing a new scenario from a sentence. Each of them read Claude Code's answer with its own copy of the same code; they now share one, so both read the answer the same way, and new tests check that reading on its own. The plugin works exactly as before.
@@ -1191,7 +1195,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.68...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.69...HEAD
+[0.13.69]: https://github.com/crmapache/amazing-claude-code/compare/0.13.68...0.13.69
 [0.13.68]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...0.13.68
 [0.13.67]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...0.13.67
 [0.13.66]: https://github.com/crmapache/amazing-claude-code/compare/0.13.65...0.13.66
