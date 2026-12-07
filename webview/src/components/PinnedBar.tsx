@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import { pinHint, pinLine, type PinnedItem } from '../feed/pins'
+import { entryKey, pinHint, pinLine, type PinnedEntry } from '../feed/pins'
 import { useT } from '../i18n'
 import s from './feed.module.css'
 import { PinIcon } from './items/PinButton'
@@ -16,9 +16,16 @@ const CLAUDE = 'CLAUDE'
 
 interface PinnedBarProps {
   /** The pinned messages, in the order they stand in the conversation - see pinnedRows. */
-  items: readonly PinnedItem[]
+  items: readonly PinnedEntry[]
+  /** To the row, by its number in the feed. */
   onJump: (id: string) => void
-  onUnpin: (id: string) => void
+  /**
+   * To a message above what is loaded, by the transcript's name for it - a pin brought back from disk (see
+   * SavedPin): the pages above have to come in before there is a row to go to.
+   */
+  onFind?: (uuid: string) => void
+  /** By the pin's key (see entryKey). */
+  onUnpin: (key: string) => void
   /**
    * The strip's own element, handed back so the feed can measure it: what it covers, the feed keeps as
    * slack at its top (see .pins and pinsHeight in Feed). Told about its going away too - the callback is
@@ -39,13 +46,13 @@ interface PinnedBarProps {
  * One line each, cut by the browser at whatever width the panel happens to be, and the rest on hover (see
  * pinLine and pinHint): three pins are a table of contents, not three messages read twice.
  */
-export const PinnedBar = ({ items, onJump, onUnpin, boxRef }: PinnedBarProps) => {
+export const PinnedBar = ({ items, onJump, onFind, onUnpin, boxRef }: PinnedBarProps) => {
   if (items.length === 0) return null
 
   return (
     <div className={s.pins} ref={boxRef}>
       {items.map((item) => (
-        <PinnedRow key={item.id} item={item} onJump={onJump} onUnpin={onUnpin} />
+        <PinnedRow key={entryKey(item)} item={item} onJump={onJump} onFind={onFind} onUnpin={onUnpin} />
       ))}
     </div>
   )
@@ -64,15 +71,18 @@ export const PinnedBar = ({ items, onJump, onUnpin, boxRef }: PinnedBarProps) =>
 const PinnedRow = memo(({
   item,
   onJump,
+  onFind,
   onUnpin,
 }: {
-  item: PinnedItem
+  item: PinnedEntry
   onJump: (id: string) => void
-  onUnpin: (id: string) => void
+  onFind?: (uuid: string) => void
+  onUnpin: (key: string) => void
 }) => {
   const t = useT()
   const line = useMemo(() => pinLine(item), [item])
   const hint = useMemo(() => pinHint(item), [item])
+  const who = item.kind === 'away' ? item.who : item.kind === 'text' ? 'claude' : item.auto ? 'auto' : 'you'
 
   return (
     <div className={s.pin}>
@@ -83,14 +93,12 @@ const PinnedRow = memo(({
         // for when the reminder is not enough to tell two of them apart.
         data-tooltip={hint}
         data-tooltip-at="bottom"
-        onClick={() => onJump(item.id)}
+        onClick={() => (item.kind === 'away' ? onFind?.(item.uuid) : onJump(item.id))}
       >
         {/* The same shape as the button that made this line - that is what ties the two together. */}
         <PinIcon filled size={11} className={s.pinMark} />
         {/* The same word the card itself wears - a pinned "carry on" the panel said is not the person's. */}
-        <span className={s.pinWho}>
-          {item.kind === 'user' ? (item.auto ? t.feed.auto.label : t.feed.you) : CLAUDE}
-        </span>
+        <span className={s.pinWho}>{who === 'claude' ? CLAUDE : who === 'auto' ? t.feed.auto.label : t.feed.you}</span>
         <span className={s.pinText}>{line}</span>
       </button>
 
@@ -100,7 +108,7 @@ const PinnedRow = memo(({
         aria-label={t.feed.pin.remove}
         data-tooltip={t.feed.pin.remove}
         data-tooltip-at="bottom left"
-        onClick={() => onUnpin(item.id)}
+        onClick={() => onUnpin(entryKey(item))}
       >
         ×
       </button>

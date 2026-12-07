@@ -452,12 +452,14 @@ internal object RemoteCommands {
         // The machine's font families, for the desk's own font screen.
         "fontFamilies",
         /**
-         * The tabs coming back after a restart: the desk's drafts, the tab on the desk's screen, and the
-         * switch for the whole thing. A phone has an input field and a screen of its own, and reporting
-         * either as the desk's would put its half-typed words into the panel and pull the desk's panel
-         * onto whatever tab the sofa is looking at. The switch is machine-wide like the ones above.
+         * The tabs coming back after a restart: the desk's drafts and pins, the tab on the desk's screen, and
+         * the switch for the whole thing. A phone has an input field, pins and a screen of its own, and
+         * reporting any of them as the desk's would put its half-typed words into the panel, its pins over the
+         * desk's conversation, and pull the desk's panel onto whatever tab the sofa is looking at. The switch is
+         * machine-wide like the ones above.
          */
         "saveDraft",
+        "savePins",
         "tabShown",
         "setRestoreTabs",
         /**

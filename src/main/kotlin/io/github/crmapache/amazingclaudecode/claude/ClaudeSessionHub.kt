@@ -50,6 +50,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -404,6 +405,13 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      */
     private val drafts = ConcurrentHashMap<String, JsonObject>()
 
+    /**
+     * The messages pinned over each tab's conversation, as the panel last sent them (see SavedPin in
+     * feed/pins.ts) - kept here for the same reason as [drafts], and handed back on every reset of a feed,
+     * which wipes the panel's copy along with the rest (see [resetJournal], [attach]).
+     */
+    private val pins = ConcurrentHashMap<String, List<TabMemory.Pin>>()
+
     /** The tab the panel has on screen - remembered, and handed back to a panel that joins (see [attach]). */
     @Volatile
     private var activeTab: String? = null
@@ -635,6 +643,9 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                     put("thinking", stream.thinking())
                 }.toString()
             }
+
+            // Its pins, inside the restore, so they land in one go with the rows they name (see the `pins` message).
+            if (client.isLocal) pinsMessage(sessionId)?.let { batch += it }
 
             batch += restoreFinished(sessionId, upTo = journal.lastSeq())
 
@@ -1286,6 +1297,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // go only when twenty newer closes push it out.
         remembered.remove(id)
         drafts.remove(id)
+        pins.remove(id)
         asleepUntilSeen.remove(id)
         arrived.forget(id)
         // In one step with the removal: a journal asked for in between would count from one again.
@@ -1404,8 +1416,9 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                 tabs.open(id = tab.id, parentId = tab.parentId, title = tab.title, titleSource = tab.titleSource)
             }
 
-            remembered[tab.id] = tab.copy(draft = null)
+            remembered[tab.id] = tab.copy(draft = null, pins = emptyList())
             tab.draft?.let { drafts[tab.id] = it }
+            if (tab.pins.isNotEmpty()) pins[tab.id] = tab.pins
         }
 
         for (tab in state.tabs) {
@@ -1485,6 +1498,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             val launch = SessionLaunch(model = tab.model, effort = tab.effort, mode = tab.mode, fast = tab.fast.takeIf { it })
             if (!launch.isEmpty) conversations.rememberLaunch(sessionId, launch)
             if (!drafts.containsKey(sessionId) && !named) tabs.resetTitle(sessionId)
+            // The messages they named went with the transcript.
+            pins.remove(sessionId)
             resetJournal(sessionId)
             broadcastSessions()
         }
@@ -1505,7 +1520,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
     }
 
     private fun rememberTabsNow() {
-        val list = tabs.tabs().map { tab -> tabSnapshot(tab).also { remembered[tab.id] = it.copy(draft = null) } }
+        val list = tabs.tabs().map { tab -> tabSnapshot(tab).also { remembered[tab.id] = it.copy(draft = null, pins = emptyList()) } }
 
         memory.remember(
             TabMemory.State(active = activeTab?.takeIf { tabs.contains(it) }, tabs = list, closed = closedTabs.chats()),
@@ -1537,6 +1552,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             mode = conversations.permissionMode(tab.id) ?: before?.mode.orEmpty(),
             fast = conversations.fastMode(tab.id) ?: conversations.planned(tab.id)?.fast ?: before?.fast ?: false,
             draft = drafts[tab.id],
+            pins = pins[tab.id].orEmpty(),
         )
     }
 
@@ -1553,6 +1569,18 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
 
     /** The drafts held for the panel, to hand to one that has just loaded (see ClaudePanel.sendDrafts). */
     fun heldDrafts(): Map<String, JsonObject> = drafts.filterKeys { tabs.contains(it) }
+
+    /**
+     * The panel's pins for one tab, whole - on every change of them: a pin put up or taken off, the
+     * conversation cleared or rewound, an answer pinned while it was printed getting its name.
+     */
+    fun savePins(sessionId: String, list: JsonArray?) {
+        if (!tabs.contains(sessionId)) return
+
+        val read = TabMemory.pinsOf(list)
+        if (read.isEmpty()) pins.remove(sessionId) else pins[sessionId] = read
+        rememberTabs()
+    }
 
     // --- Tabs closed by hand, to open again ------------------------------------------
 
@@ -1714,8 +1742,12 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             parentId = tabs.tabs().firstOrNull { it.id == id }?.parentId,
             conversationId = conversation.takeIf { onDisk },
             draft = null,
+            pins = emptyList(),
         )
         record.draft?.let { drafts[id] = it }
+        // Before the reset below, which hands them to the panel (see [resetJournal]). Only with the conversation
+        // they name: a tab coming back empty of it has nothing to pin.
+        if (onDisk && record.pins.isNotEmpty()) pins[id] = record.pins
 
         val launch = SessionLaunch(model = record.model, effort = record.effort, mode = record.mode, fast = record.fast.takeIf { it })
         if (!launch.isEmpty) conversations.rememberLaunch(id, launch)
@@ -3098,6 +3130,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // A terminal holding what the tab held before is no longer this tab's business (see TerminalDesk.forget).
         terminal.forget(sessionId)
         conversations.resume(sessionId, conversationId, wasScenarioHead)
+        // The pins named messages of the conversation the tab held before.
+        pins.remove(sessionId)
         // The feed that was there described a different conversation: every client is told to drop it
         // rather than left showing something that no longer exists.
         resetJournal(sessionId)
@@ -3427,6 +3461,32 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         conversations.conversationIdOf(sessionId)?.let { emitLive(conversationMessage(sessionId, it)) }
         // And what it is waiting to say, when that was kept - the reset wiped every client's copy of it.
         if (keepQueue) queued.of(sessionId).takeIf { it.isNotEmpty() }?.let { sendQueue(sessionId, it) }
+        // And its pins, for the same reason. A reset that gave the tab another conversation dropped them before
+        // calling here; one that draws the same conversation again - a terminal handing it back, a tab opened
+        // again - keeps them, and the panel finds their messages as the transcript plays in.
+        pinsMessage(sessionId)?.let(::emitToDesk)
+    }
+
+    /**
+     * A tab's pins, for the panel at this desk - nothing when it has none. Never to a phone: it keeps pins of
+     * its own, and the panel's are a mark on the desk's screen (see pins.md).
+     */
+    private fun pinsMessage(sessionId: String): String? {
+        val held = pins[sessionId]?.takeIf { it.isNotEmpty() } ?: return null
+
+        return buildJsonObject {
+            put("type", "pins")
+            put("sessionId", sessionId)
+            putJsonArray("pins") {
+                for (pin in held) {
+                    addJsonObject {
+                        put("uuid", pin.uuid)
+                        put("who", pin.who)
+                        put("line", pin.line)
+                    }
+                }
+            }
+        }.toString()
     }
 
     private fun conversationMessage(sessionId: String, conversationId: String): String =

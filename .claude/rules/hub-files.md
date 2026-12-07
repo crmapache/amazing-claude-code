@@ -57,7 +57,7 @@ paths:
 - `fork(quote, point)`, `forkWhole`, `forkable`, разрез из выделения (`forkPointAfter`), `openOriginal` - fork-tabs
 - `openRewind`, `confirmRewind`, `rewindOutcome`, `rewindInFork`, `rewinding`, `case 'rewindPreview'`/`'rewound'`, `uuid` в `submit` - rewind
 - `startingModel`, `setCustomModels`, `stuckPick`, `onBorn` - models; `pickFastMode`, `fastShown`/`fastOffered`, `FAST_MODE` в меню - models (быстрый режим)
-- `jumping`, `resetSearch`, эффект над `sessions` - search
+- `jumping` (общий `Jump`), `resetSearch`, эффект над `sessions` - search; `findPin`, `pinsSent`, `case 'pins'` - pins
 - `watchedRuns`, `scenariosView`, `scenariosShown`, `runRecords`, `case 'scenarioLog'` - scenarios
 - `runLocal`, `designAsked` - accounts
 - `settingSources`, `settingSourcesFacts`, `openSettingSources` - setting-sources
@@ -103,7 +103,7 @@ paths:
 - `panelKey`, `panelKeys`, `openKeymap`, `PanelKeyCommand`, `PanelKeyName`, `PanelKeyStroke` - panel-keys
 - `theme`, `setTheme`, `setTextSize`, размеры и шрифт в `typography`, `setFontFamily`, `fontFamilies` - appearance
 - `claudeConfig`, `askClaudeConfig`, `setClaudeConfig`, `ClaudeConfigSetting` - claude-config
-- `activeTab`, `drafts`, `restoreTabs`, `saveDraft`, `tabShown`, `setRestoreTabs` - restore-tabs
+- `activeTab`, `drafts`, `restoreTabs`, `saveDraft`, `tabShown`, `setRestoreTabs` - restore-tabs; `pins`, `savePins` - pins
 - `ClosedTab`, `closedTabs`, `tabReopened`, `reopenTab`, `panelTabClosed`, `TabPlace` (одно описание, `tabs.ts` его переэкспортирует), `held` у `queue` - reopen-tabs
 - `takeQueued`, `queuedTaken`, `before` у `queuePrompt` - queue-edit
 - `PromptSuggestionEvent` (`prompt_suggestion`) - prompt-suggestions
@@ -151,7 +151,7 @@ paths:
   `MetaItem.stats` («Stopped by you» не переводится) - i18n; `movedAccount` - accounts
 - `CompactItem.startedAt`, `stintStartedAt`, `pausedMs` - turn-lifecycle; `TodoItem.replayed` - history
 - `AskItem.historic`/`answered`/`reopened`, `PlanItem.historic` - permissions
-- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins` - pins
+- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins`, `savedPins`, `pinsKnown` - pins
 - `earlierPages`, `oldestEventUuid`, `reachedStart` - history; `ownSwapDue`, `stuckPick` - models
 - `ChangesItem`, `FileChange`, `PanelState.turnChanges` - changed-files
 
@@ -207,6 +207,7 @@ panel-keys; `answerClosedTabs` (зеркало полосы и закрытые 
   `refreshCommandHints` - slash-hints
 - `stats` - stats; круг сна простаивающих - idle-sleep; прогрев `ClaudeHome` - claude-home
 - `restoreTabs`, `rememberTabs`, `replayTranscript`, `lostTranscript`, `showTab`, `asleepUntilSeen` - restore-tabs
+- `pins`, `savePins`, `pinsMessage` (в `attach` и `resetJournal`) - pins
 - `closedTabs`, `keepClosed`, `reopenTab`, `bringBackClosed`, `notePanelTabClosed`, `sendClosedTabs`, `tabSnapshot`, `byPerson` у `closeSession`, придержанная очередь (`freeToSay`, `queued.release` в `deliverPrompt`, ветка в `enqueue`), `closedJournals` и `wiped` в `attach` - reopen-tabs
 - `nameSession`, `titleWanted`/`ownTitle` у `conversations` - tab-names
 - `rewind`, `previewRewind`, `cutBack`, `rewinding` (очередь и пуш ждут отката), `uuid` в `deliverPrompt` - rewind
@@ -239,7 +240,7 @@ remote-access; остальное - по заметке фичи, которой
 **`toolwindow/ClaudePanel.kt`**: сообщения аккаунтов и `designLogin` у двери окна - accounts; `setCustomModels` -
 models; `openFile` - open-in-editor; фидбэк и лог незнакомого сообщения (только тип и длина) - feedback;
 `setHiddenIndicators` - indicators; `setTheme`, `setTextSize`, `setFontFamily`, `fontFamilies`, `sendTheme`, `appearanceChanged` - appearance;
-`saveDraft`, `tabShown`, `setRestoreTabs`, `sendDrafts` - restore-tabs; `reopenTab`, `panelTabClosed` - reopen-tabs; `watchEditor`, `sendEditorContext`,
+`saveDraft`, `tabShown`, `setRestoreTabs`, `sendDrafts` - restore-tabs; `savePins` - pins; `reopenTab`, `panelTabClosed` - reopen-tabs; `watchEditor`, `sendEditorContext`,
 `setShareEditor` - editor-context; `sessionMenu`, `sendSessionInfo`, `onSessionIdCopied` - session-info; `setSpellcheck`, `spellcheckChanged` - composer-field; счёт фич `UsageFeatures.ofMessage` у двери окна, `setUsageStats`,
 `usageStatsPreview`, `usageChanged` - usage-stats; `PanelKeys.install`, `pressPanelKey`, `sendPanelKeys`,
 `watchKeymap`, `openKeymap` - panel-keys.

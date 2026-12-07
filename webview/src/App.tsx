@@ -131,6 +131,7 @@ import {
 import { reusableMessage } from './feed/reuse'
 import { forkPointAfter, forkTakesCode, lastSeenUuid, newMessageUuid, type RewindChoice } from './feed/rewind'
 import { draftKey, restoredDraft, savableDraft, type SavedDraft } from './feed/draftMemory'
+import { isPinnable, restoredPins, savedPins } from './feed/pins'
 import { isUntouchedTab, tabHolding, tabTakesConversation } from './feed/resume'
 import { chatHits, rowOf, searchTabBeside } from './feed/search'
 import { openedAgentOf } from './feed/workflow'
@@ -504,6 +505,24 @@ const SEARCH_DEBOUNCE_MS = 160
  * that the feed itself - drawn without virtualisation - is what suffers.
  */
 const JUMP_PAGE_LIMIT = 40
+
+/**
+ * A jump to a row that is not on screen yet - see `jumping` in App. What it goes to is a question asked of
+ * the feed after every change of it ([rowIn]) rather than a row's number, because the row does not exist
+ * yet: it comes with a replay or a page from above.
+ */
+interface Jump {
+  session: string
+  /** The conversation the row is in - a tab that came to hold another one in the meantime is not asked. */
+  conversationId: string
+  rowIn: (items: readonly FeedItem[]) => string | undefined
+  /** Pages fetched so far - see JUMP_PAGE_LIMIT. */
+  pages: number
+  /** The conversation is still being opened in the tab, and its replay has not said where it starts. */
+  awaitReplay: boolean
+  /** How it ended: at the row, or not - with the conversation's beginning on screen, or at the limit. */
+  settle?: (found: boolean, reachedStart: boolean) => void
+}
 
 /**
  * Voice input before the IDE has said anything about it - which is also what it looks like on a machine
@@ -1441,10 +1460,11 @@ export const App = () => {
   const [feedFocus, setFeedFocus] = useState<{ session: string; row: string; nonce: number } | undefined>(undefined)
 
   /**
-   * A jump still on its way: the hit is in a conversation being opened, or above what the tab holds.
-   * Watched by an effect below, which fetches pages until the row is there or the beginning is reached.
+   * A jump still on its way: a search's hit in a conversation being opened, or a message above what the tab
+   * holds - a hit, or a pin brought back from disk (see findPin). Watched by an effect below, which fetches
+   * pages until the row is there or the beginning is reached.
    */
-  const jumping = useRef<{ session: string; hit: SearchHit; pages: number; awaitReplay: boolean } | null>(null)
+  const jumping = useRef<Jump | null>(null)
   const [jumpTick, setJumpTick] = useState(0)
 
   /**
@@ -1662,6 +1682,34 @@ export const App = () => {
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)
   }, [])
+
+  /**
+   * What the IDE was last told of each tab's pins, and the pins and feed that was worked out from - so that a
+   * feed printing an answer does not work it out again on every chunk.
+   */
+  const pinsSent = useRef<Record<string, { pins: readonly string[]; items: readonly FeedItem[]; key: string }>>({})
+
+  /**
+   * Every change of a tab's pins goes to the IDE, which keeps them across a restart of itself and a reload of
+   * this page (see SavedPin). At once rather than after a pause: a pin is one press, not a burst of keys.
+   *
+   * Only once the pins are this panel's word (see PanelState.pinsKnown): a feed that has just been reset holds
+   * none, and telling the IDE so would wipe the pins it is about to hand back. A pin that does not have its
+   * name yet - an answer still being printed - goes the moment it gets it, which is a change of the feed.
+   */
+  useEffect(() => {
+    for (const [session, state] of Object.entries(panels)) {
+      if (!state.pinsKnown) continue
+
+      const last = pinsSent.current[session]
+      if (last && last.pins === state.pins && last.items === state.items) continue
+
+      const saved = savedPins(state.items, state.pins, state.savedPins)
+      const key = JSON.stringify(saved)
+      pinsSent.current[session] = { pins: state.pins, items: state.items, key }
+      if (last?.key !== key) send({ type: 'savePins', sessionId: session, pins: saved })
+    }
+  }, [panels])
 
   /**
    * The tab on screen, told to the IDE: it is the tab put back on screen after a restart, and a restored
@@ -2543,6 +2591,17 @@ export const App = () => {
               editDraft(session, restored)
             }
             draftsKnown.current = true
+            break
+          }
+
+          /**
+           * The pins the IDE kept for a tab - after a restart off disk, after a reset of the feed from its memory.
+           * Written down as already told, so they do not travel straight back (see the effect over `panels`).
+           */
+          case 'pins': {
+            const pins = restoredPins(message.pins)
+            pinsSent.current[message.sessionId] = { pins: [], items: [], key: JSON.stringify(pins) }
+            feed({ session: message.sessionId, action: { kind: 'pinsRestored', pins } })
             break
           }
 
@@ -4731,10 +4790,52 @@ export const App = () => {
       return
     }
 
-    jumping.current = { session, hit, pages: 0, awaitReplay }
+    jumping.current = {
+      session,
+      conversationId: hit.conversationId,
+      rowIn: (items) => rowOf(items, hit),
+      pages: 0,
+      awaitReplay,
+      // The capsule says how it went: nothing once the row is on screen, "not among what is loaded" otherwise.
+      settle: (found) =>
+        setCapsule((current) =>
+          current && current.session === session ? { ...current, note: found ? 'none' : 'missing' } : current,
+        ),
+    }
     setCapsule((current) => (current && current.session === session ? { ...current, note: 'loading' } : current))
     setJumpTick((tick) => tick + 1)
   }, [])
+
+  /**
+   * Go to a pinned message above what the tab holds - a pin brought back from disk, standing on its
+   * remembered line (see SavedPin): the pages above come in until its row does, the way a search's hit
+   * above the loaded part is reached.
+   *
+   * A pin whose message the whole conversation turns out not to hold - the beginning reached and no row -
+   * names nothing any more (rewound away in a terminal, say), and it comes off rather than stand there
+   * leading nowhere. The page limit is not that answer: the message may still be further up.
+   */
+  const findPin = useCallback(
+    (uuid: string) => {
+      const session = active
+      const conversationId = panelsRef.current[session]?.sessionId
+      if (!conversationId) return
+
+      const rowIn = (items: readonly FeedItem[]) => items.find((item) => isPinnable(item) && item.uuid === uuid)?.id
+      jumping.current = {
+        session,
+        conversationId,
+        rowIn,
+        pages: 0,
+        awaitReplay: false,
+        settle: (found, reachedStart) => {
+          if (!found && reachedStart) dispatchPanel({ session, action: { kind: 'pin', id: uuid } })
+        },
+      }
+      setJumpTick((tick) => tick + 1)
+    },
+    [active],
+  )
 
   /**
    * A hit chosen in the window: the window folds into the capsule and the feed goes to the hit.
@@ -4823,19 +4924,19 @@ export const App = () => {
   useEffect(() => {
     const pending = jumping.current
     if (!pending || pending.session !== active || pending.awaitReplay) return
-    if (panel.sessionId !== pending.hit.conversationId) return
+    if (panel.sessionId !== pending.conversationId) return
 
-    const row = rowOf(panel.items, pending.hit)
+    const row = pending.rowIn(panel.items)
     if (row) {
       jumping.current = null
       setFeedFocus({ session: active, row, nonce: Date.now() })
-      setCapsule((current) => (current && current.session === active ? { ...current, note: 'none' } : current))
+      pending.settle?.(true, panel.reachedStart)
       return
     }
 
     if (panel.reachedStart || pending.pages >= JUMP_PAGE_LIMIT) {
       jumping.current = null
-      setCapsule((current) => (current && current.session === active ? { ...current, note: 'missing' } : current))
+      pending.settle?.(false, panel.reachedStart)
       return
     }
 
@@ -7060,6 +7161,8 @@ export const App = () => {
               paint={capsule?.session === active ? capsule.terms : undefined}
               place={feedPlace}
               pins={panel.pins}
+              savedPins={panel.savedPins}
+              onFindPin={findPin}
               onPin={togglePinned}
               carryOn={panel.carryOn}
               onCancelCarryOn={() => send({ type: 'cancelCarryOn', sessionId: active })}

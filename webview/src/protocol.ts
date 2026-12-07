@@ -1393,6 +1393,13 @@ type ShellMessageBody =
    */
   | { type: 'drafts'; drafts: Record<string, { tokens?: unknown; quotes?: unknown }> }
   /**
+   * The pins the IDE keeps for a tab (see SavedPin in feed/pins.ts) - on joining, inside the feed's restore so
+   * they land on the rows it brings, and after every reset of the feed, which wipes the panel's copy. Read as
+   * it comes, off disk, and checked like a draft (see restoredPins). To the desk alone: the phone keeps pins of
+   * its own.
+   */
+  | { type: 'pins'; sessionId: string; pins: unknown }
+  /**
    * The tabs that can be opened again, the latest first - on joining and on every change (see ClosedTab). To
    * the desk alone: a phone cannot close a tab.
    */
@@ -2707,6 +2714,8 @@ export type WebviewMessage =
   | { type: 'saveDraft'; sessionId: string; draft: { tokens: unknown[]; quotes: unknown[] } | null }
   | { type: 'tabShown'; sessionId: string }
   | { type: 'setRestoreTabs'; on: boolean }
+  /** The tab's pins, whole, as they are to come back - on every change of them (see savedPins in feed/pins.ts). */
+  | { type: 'savePins'; sessionId: string; pins: { uuid: string; who: string; line: string }[] }
   /** Whether a message sent from the panel carries what the editor shows (see EditorContext.kt). */
   | { type: 'setShareEditor'; on: boolean }
   /** Whether the panel's text fields check spelling - machine-wide (see ClaudePreferences.spellcheck). */

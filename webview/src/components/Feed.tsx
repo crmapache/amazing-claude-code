@@ -13,7 +13,7 @@ import {
 import { drawnInFeed, openThought, spokenAnswer } from '../feed/build'
 import { copiedText } from '../feed/copy'
 import { parseParagraphs } from '../feed/markdown'
-import { PIN_LIMIT, pinnedRows } from '../feed/pins'
+import { PIN_LIMIT, isPinned, pinnedRows, type SavedPin } from '../feed/pins'
 import { placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
 import { matchSpans } from '../feed/searchText'
 import { agentsWaiting, askerOf } from '../feed/streamStatus'
@@ -205,12 +205,17 @@ interface FeedProps {
    */
   place?: FeedMemory
   /**
-   * The messages pinned over this conversation, by their number in the feed - see feed/pins.ts.
+   * The messages pinned over this conversation, by their number in the feed or the transcript's name for
+   * them - see feed/pins.ts.
    *
    * The strip is built from what stands in the feed right now rather than from remembered text, so a pin
-   * naming a row that is no longer there simply falls out of it.
+   * naming a row that is no longer there simply falls out of it - all but a pin brought back from disk
+   * whose message is above what is loaded, which stands on its line from [savedPins].
    */
   pins?: readonly string[]
+  savedPins?: readonly SavedPin[]
+  /** Go to a pinned message above what is loaded, by the transcript's name for it - see PinnedBar. */
+  onFindPin?: (uuid: string) => void
   /**
    * Pin this message, or unpin it. Absent where there is nothing to pin with - the phone, which has no
    * pin and so no strip either (the same way putting a message back into the field is absent there).
@@ -263,6 +268,8 @@ export const Feed = ({
   paint,
   place,
   pins,
+  savedPins,
+  onFindPin,
   onPin,
   onActions,
   carryOn,
@@ -831,7 +838,7 @@ export const Feed = ({
    * it takes the very number it will have once it settles (see streamingId), and it is simply not in
    * [items] yet.
    */
-  const pinnedItems = useMemo(() => pinnedRows(rows, pins ?? []), [rows, pins])
+  const pinnedItems = useMemo(() => pinnedRows(rows, pins ?? [], savedPins), [rows, pins, savedPins])
   const pinsFull = (pins?.length ?? 0) >= PIN_LIMIT
 
   return (
@@ -841,7 +848,7 @@ export const Feed = ({
       style={{ ['--acc-pins-height']: `${pinsHeight}px` } as CSSProperties}
     >
       {onPin ? (
-        <PinnedBar items={pinnedItems} onJump={goToRow} onUnpin={onPin} boxRef={measurePins} />
+        <PinnedBar items={pinnedItems} onJump={goToRow} onFind={onFindPin} onUnpin={onPin} boxRef={measurePins} />
       ) : null}
 
       <main
@@ -911,7 +918,7 @@ export const Feed = ({
               onOpenConversation={onOpenConversation}
               userLabel={userLabel}
               onPin={onPin}
-              pinned={pins?.includes(item.id) ?? false}
+              pinned={pins ? isPinned(pins, item) : false}
               pinsFull={pinsFull}
               onActions={onActions}
             />
