@@ -13,6 +13,7 @@ paths:
   - "src/main/kotlin/io/github/crmapache/amazingclaudecode/editor/TurnFootprint.kt"
   - "src/main/kotlin/io/github/crmapache/amazingclaudecode/editor/WorkTreeSnapshots.kt"
   - "src/test/kotlin/io/github/crmapache/amazingclaudecode/editor/TurnFootprintTest.kt"
+  - "src/test/kotlin/io/github/crmapache/amazingclaudecode/editor/WorkTreeSnapshotsTest.kt"
 ---
 
 ## В конце хода - список изменённых файлов
@@ -94,7 +95,8 @@ paths:
   (тест «the person's repository is only read»). Игнорируемое (`node_modules`, сборка, `.env`) в снимок не входит.
   Цена на snakein (2000 файлов): 0,27 с первый снимок, 0,1 с дальше. Хранилище - `<system>/amazing-claude-code/turn-snapshots/<хэш корня>`,
   начинается заново при первом снимке за запуск IDE, а выросшее за 512 МБ - на ближайшем ходе, который никто не
-  меряет от него; не тронутые две недели хранилища удаляются.
+  меряет от него; не тронутые две недели хранилища удаляются. Это, замок `index.lock` от прерванного git, чтение
+  содержимого (больше 8 МБ, нет объекта) и зависший git держит `WorkTreeSnapshotsTest`.
 - **Ловушка, пойманная на первом замере**: команда git с этими переменными в окружении работает с ЧУЖИМ
   индексом. `git checkout -- файл` под ними «восстановил» файл из снимка, то есть ничего не восстановил. Поэтому
   код зовёт только `add`, `write-tree`, `diff-tree`, `cat-file` и сбрасывает унаследованные `GIT_*`.
