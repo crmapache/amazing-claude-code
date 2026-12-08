@@ -108,7 +108,8 @@
   `pnpm run build`, а pnpm на Windows исполняет скрипт через `cmd`. Там нет ни `grep`, ни `!`, ни
   одинарных кавычек как кавычек, и `! grep -rqil harness dist` валил на Windows сборку плагина целиком,
   хотя Vite всё собрал. Проверка, которой не хватает команд оболочки, пишется скриптом на node
-  (`webview/scripts/check-bundle.mjs`).
+  (`webview/scripts/check-bundle.mjs`). Сам pnpm Gradle на Windows зовёт через `cmd /c` (`pnpm` в
+  `build.gradle.kts`): там он стоит как `pnpm.cmd`, а Java по голому имени запускает только настоящий исполняемый файл.
 
 ## Харнесс — песочница для быстрого ревью интерфейса
 

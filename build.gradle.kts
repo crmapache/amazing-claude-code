@@ -332,13 +332,22 @@ changelog {
 private val webviewDir = layout.projectDirectory.dir("webview")
 private val webviewDist = webviewDir.dir("dist")
 
+/**
+ * pnpm as a command Gradle can start. On Windows npm and Corepack install it as `pnpm.cmd`, and Java starts only a
+ * real executable by a bare name, so `pnpm` there failed with "A problem occurred starting process" and took the
+ * plugin's build down with it. cmd.exe finds a `.cmd` the way a terminal does. The scripts pnpm then runs go through
+ * cmd as well, which is why they must not lean on a Unix shell (see CLAUDE.md, the monorepo section).
+ */
+private val pnpm: List<String> =
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) listOf("cmd", "/c", "pnpm") else listOf("pnpm")
+
 val installWebview by tasks.registering(Exec::class) {
     description = "Installs the interface's dependencies"
     // From the root, and for this package alone: the repository is a pnpm workspace (see
     // pnpm-workspace.yaml), and a plain `pnpm install` inside webview/ would install the relay's
     // dependencies as well - a server the plugin does not ship and does not need in order to build.
     workingDir = layout.projectDirectory.asFile
-    commandLine("pnpm", "install", "--filter", "./webview")
+    commandLine(pnpm + listOf("install", "--filter", "./webview"))
 
     inputs.files(
         webviewDir.file("package.json"),
@@ -354,7 +363,7 @@ val buildWebview by tasks.registering(Exec::class) {
     description = "Builds the interface's static assets"
     dependsOn(installWebview)
     workingDir = webviewDir.asFile
-    commandLine("pnpm", "run", "build")
+    commandLine(pnpm + listOf("run", "build"))
 
     inputs.dir(webviewDir.dir("src"))
     inputs.files(
