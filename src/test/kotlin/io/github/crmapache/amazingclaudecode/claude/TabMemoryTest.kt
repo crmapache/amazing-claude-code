@@ -1,6 +1,9 @@
 package io.github.crmapache.amazingclaudecode.claude
 
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.util.Disposer
 import java.io.File
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -221,5 +224,130 @@ class TabMemoryTest {
     @Test
     fun `a file written before closed tabs were kept reads with none`() {
         assertEquals(emptyList(), TabMemory.decode("""{"version":1,"tabs":[{"id":"main","title":"x"}]}""")?.closed)
+    }
+
+    /* The IDE's system folder carries its version, and the folder the tabs live in must not. */
+    @Test
+    fun `where the tabs are does not depend on the version of the IDE`() {
+        val home = File("/home/someone")
+        val before = TabMemory.defaultRoot(File("/cache/Google/AndroidStudio2026.2.2"), home)
+        val after = TabMemory.defaultRoot(File("/cache/Google/AndroidStudio2026.2.3"), home)
+
+        assertEquals(before, after)
+        assertEquals(File(home, ".amazing-claude-code/tabs/AndroidStudio"), after)
+        // Two different IDEs on one project keep their own files.
+        assertNotEquals(after, TabMemory.defaultRoot(File("/cache/JetBrains/Rider2026.3"), home))
+        assertEquals(File(home, ".amazing-claude-code/tabs/Rider"), TabMemory.defaultRoot(File("/cache/JetBrains/Rider2026.3"), home))
+        // A folder without a version in its name (a sandbox's) is its own product, not an empty name.
+        assertEquals("system", TabMemory.productOf("system"))
+        assertEquals("ide", TabMemory.productOf("2026.3"))
+    }
+
+    /** A system folder of an IDE version, with a project's tabs file in it - written at the given time. */
+    private class Machine(val cache: File) {
+
+        fun system(name: String) = File(cache, name)
+
+        fun leave(name: String, state: TabMemory.State, at: Long? = null): File {
+            val file = TabMemory.legacyFileFor("/work/repo", system(name))
+            file.parentFile.mkdirs()
+            file.writeText(TabMemory.encode(state))
+            at?.let { file.setLastModified(it) }
+            return file
+        }
+    }
+
+    private fun state(vararg ids: String) = TabMemory.State(active = ids.first(), tabs = ids.map { tab(it, conversation = "c-$it") })
+
+    private fun withMachine(block: (Machine, File) -> Unit) {
+        val cache = Files.createTempDirectory("acc-tabs-cache").toFile()
+        val home = Files.createTempDirectory("acc-tabs-home").toFile()
+        try {
+            block(Machine(cache), home)
+        } finally {
+            cache.deleteRecursively()
+            home.deleteRecursively()
+        }
+    }
+
+    /** The memory as the hub makes it for the IDE version whose system folder is [system]. */
+    private fun memoryOn(system: File, home: File, disposable: Disposable) = TabMemory(
+        file = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(system, home)),
+        parentDisposable = disposable,
+        legacy = TabMemory.legacyFileFor("/work/repo", system),
+        earlier = { TabMemory.earlierFilesFor("/work/repo", system) },
+    )
+
+    /* The update of the IDE is the whole bug: every project opened with an empty strip, the files intact next door. */
+    @Test
+    fun `the tabs an earlier version of the IDE kept come back, and are moved to where they stay`() = withMachine { machine, home ->
+        machine.leave("AndroidStudio2026.2.1", state("older"), at = 1_000)
+        machine.leave("AndroidStudio2026.2.2", state("newest"), at = 3_000)
+        machine.leave("Rider2026.3", state("other-product"), at = 9_000)
+
+        val disposable = Disposer.newDisposable()
+        val memory = memoryOn(machine.system("AndroidStudio2026.2.3"), home, disposable)
+
+        assertEquals(listOf("newest"), memory.load()?.tabs?.map { it.id })
+
+        // Put on disk where it will be found from now on - without waiting for anything to change.
+        Disposer.dispose(disposable)
+        val kept = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(machine.system("AndroidStudio2026.2.3"), home))
+        assertEquals(listOf("newest"), TabMemory.decode(kept.readText())?.tabs?.map { it.id })
+        // And what it came from is left alone, so that going back to an older plugin finds it.
+        assertTrue(TabMemory.legacyFileFor("/work/repo", machine.system("AndroidStudio2026.2.2")).isFile)
+    }
+
+    @Test
+    fun `this version's own folder is read before an earlier one's`() = withMachine { machine, home ->
+        machine.leave("AndroidStudio2026.2.2", state("earlier"), at = 9_000)
+        machine.leave("AndroidStudio2026.2.3", state("own"), at = 1_000)
+
+        val disposable = Disposer.newDisposable()
+        assertEquals(listOf("own"), memoryOn(machine.system("AndroidStudio2026.2.3"), home, disposable).load()?.tabs?.map { it.id })
+        Disposer.dispose(disposable)
+    }
+
+    @Test
+    fun `nothing is imported once the list has a place of its own`() = withMachine { machine, home ->
+        machine.leave("AndroidStudio2026.2.2", state("old"))
+        val system = machine.system("AndroidStudio2026.2.3")
+        val own = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(system, home))
+        own.parentFile.mkdirs()
+        own.writeText(TabMemory.encode(state("current")))
+
+        val disposable = Disposer.newDisposable()
+        assertEquals(listOf("current"), memoryOn(system, home, disposable).load()?.tabs?.map { it.id })
+        Disposer.dispose(disposable)
+        assertEquals(listOf("current"), TabMemory.decode(own.readText())?.tabs?.map { it.id })
+    }
+
+    @Test
+    fun `a project nobody kept tabs for starts with none`() = withMachine { machine, home ->
+        machine.leave("AndroidStudio2026.2.2", state("old"))
+        val disposable = Disposer.newDisposable()
+
+        assertNull(memoryOn(machine.system("Rider2026.3"), home, disposable).load())
+        Disposer.dispose(disposable)
+    }
+
+    /* "Tabs on start" off promises that nothing of what was typed stays: the copy that would bring it back goes too. */
+    @Test
+    fun `forgetting removes the list and the copy this version's system folder holds`() = withMachine { machine, home ->
+        val system = machine.system("AndroidStudio2026.2.3")
+        val own = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(system, home))
+        own.parentFile.mkdirs()
+        own.writeText(TabMemory.encode(state("current")))
+        val legacy = machine.leave("AndroidStudio2026.2.3", state("old"))
+        val earlier = machine.leave("AndroidStudio2026.2.2", state("older"))
+
+        val disposable = Disposer.newDisposable()
+        memoryOn(system, home, disposable).forget()
+        Disposer.dispose(disposable)
+
+        assertFalse(own.exists())
+        assertFalse(legacy.exists())
+        // Another version's files are not this installation's to remove.
+        assertTrue(earlier.exists())
     }
 }

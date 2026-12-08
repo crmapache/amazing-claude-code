@@ -9,6 +9,8 @@ commits.
 
 ## [Unreleased]
 
+- Fixed: updating the IDE emptied the tab strip of every project. The plugin kept each project's open tabs, drafts, pins and recently closed tabs in a folder that carries the IDE's version in its name, such as AndroidStudio2026.2.2, and an update starts with a new, empty folder of its own, so the tabs stayed behind in the old one and nothing moved them. The files now live in the plugin's folder in your home directory, named after the IDE and not its version, so an update finds them where they were. The first start after this update brings back the tabs the previous version of your IDE kept (the most recent ones, if there are several), and the old files are left where they are. Different IDEs, for example Android Studio and Rider, still keep their own tabs for the same project. Turning off Tabs on start also deletes the copy in the old place.
+
 ## [0.13.70] - 2026-12-08
 
 - Added: code in answers is colored by its language. A block whose fence names a language, such as dart, ts, bash or json, is drawn in the colors of that language, in the dark and the light theme alike; a block that names no language stays plain, as before. Paths inside a colored block still open the file, and copying a block copies exactly the text it had. Each language is fetched the first time a block in it appears, so a conversation only loads the languages it uses.
