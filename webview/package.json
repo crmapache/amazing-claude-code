@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && ! grep -rqil harness dist",
+    "build": "tsc --noEmit && vite build && node scripts/check-bundle.mjs dist harness",
     "test": "vitest run",
     "preview": "vite preview",
-    "build:mobile": "tsc --noEmit && vite build -c vite.mobile.config.ts && ! grep -rqil 'harness\\|__fixtures__' dist-mobile"
+    "build:mobile": "tsc --noEmit && vite build -c vite.mobile.config.ts && node scripts/check-bundle.mjs dist-mobile harness __fixtures__"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

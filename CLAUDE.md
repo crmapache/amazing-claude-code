@@ -100,6 +100,16 @@
 
 Внутри пакетов всё как было: `cd webview && pnpm dev`, `cd relay && pnpm build` работают.
 
+- **Своего `pnpm-workspace.yaml` у пакета нет.** pnpm считает папку с таким файлом корнем отдельного
+  workspace: любая команда изнутри пакета писала рядом второй `pnpm-lock.yaml` и переставляла его
+  `node_modules` мимо корневого локфайла. Так было с `webview/` до 0.13.70, а настройки pnpm (например
+  `minimumReleaseAgeExclude`) живут в корневом файле.
+- **Скрипты `package.json` обязаны работать и в `cmd.exe` на Windows**: Gradle собирает панель через
+  `pnpm run build`, а pnpm на Windows исполняет скрипт через `cmd`. Там нет ни `grep`, ни `!`, ни
+  одинарных кавычек как кавычек, и `! grep -rqil harness dist` валил на Windows сборку плагина целиком,
+  хотя Vite всё собрал. Проверка, которой не хватает команд оболочки, пишется скриптом на node
+  (`webview/scripts/check-bundle.mjs`).
+
 ## Харнесс — песочница для быстрого ревью интерфейса
 
 В `webview/src/harness/` живёт отдельная dev-only страница
