@@ -9,6 +9,8 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.71] - 2026-12-08
+
 - Fixed: updating the IDE emptied the tab strip of every project. The plugin kept each project's open tabs, drafts, pins and recently closed tabs in a folder that carries the IDE's version in its name, such as AndroidStudio2026.2.2, and an update starts with a new, empty folder of its own, so the tabs stayed behind in the old one and nothing moved them. The files now live in the plugin's folder in your home directory, named after the IDE and not its version, so an update finds them where they were. The first start after this update brings back the tabs the previous version of your IDE kept (the most recent ones, if there are several), and the old files are left where they are. Different IDEs, for example Android Studio and Rider, still keep their own tabs for the same project. Turning off Tabs on start also deletes the copy in the old place.
 
 ## [0.13.70] - 2026-12-08
@@ -1206,7 +1208,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.70...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...HEAD
+[0.13.71]: https://github.com/crmapache/amazing-claude-code/compare/0.13.70...0.13.71
 [0.13.70]: https://github.com/crmapache/amazing-claude-code/compare/0.13.69...0.13.70
 [0.13.69]: https://github.com/crmapache/amazing-claude-code/compare/0.13.68...0.13.69
 [0.13.68]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...0.13.68
