@@ -1,6 +1,7 @@
 package io.github.crmapache.amazingclaudecode.claude
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.util.Disposer
@@ -278,7 +279,7 @@ internal class TabMemory(
          * The file for a project: its name, readable in a listing, and a hash of its path, which is what
          * tells two checkouts of one repository apart.
          */
-        fun fileFor(basePath: String?, root: File = defaultRoot()): File {
+        fun fileFor(basePath: String?, root: File = liveRoot()): File {
             val path = basePath.orEmpty()
             val name = File(path).name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifEmpty { "project" }
             val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(path.toByteArray()), 0, 8)
@@ -292,6 +293,21 @@ internal class TabMemory(
          */
         fun defaultRoot(system: File = File(PathManager.getSystemPath()), home: File = File(System.getProperty("user.home"))): File =
             File(home, ".amazing-claude-code/tabs/${productOf(system.name)}")
+
+        /**
+         * Where the hub's memory goes: [defaultRoot], except in an IDE raised by the platform's tests, which keeps the
+         * files in its own system folder, where they lived before the move. A test that opens a project raises the
+         * session hub and this memory with it, and each test project has a random name: written into the home
+         * directory, every run of the tests would leave one more file of a make-believe project next to the person's
+         * own tabs. The statistics and the account registry stay out of the home directory under tests for the same
+         * reason (see StatsLedger.directory and AccountsState).
+         */
+        internal fun liveRoot(): File =
+            if (ApplicationManager.getApplication()?.isUnitTestMode == true) {
+                File(PathManager.getSystemPath(), "amazing-claude-code/tabs")
+            } else {
+                defaultRoot()
+            }
 
         /**
          * The file this IDE version's system folder holds for a project - where the plugin kept it until it moved
