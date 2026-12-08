@@ -46,6 +46,15 @@ internal object DeepgramAccount {
         data class Token(val token: String, val expiresIn: Int) : Grant
         /** Deepgram looked at the key and said no. */
         data object Rejected : Grant
+
+        /**
+         * Deepgram knows the key but will not let it mint tokens (403): `/auth/grant` wants at least the
+         * member role. Such a key can still transcribe, and dictation at the desk never asks for a token,
+         * so this is a phone-only failure - and calling it a refused key sent people to replace a key that
+         * works at the desk.
+         */
+        data object Forbidden : Grant
+
         data object Failed : Grant
     }
 
@@ -61,7 +70,7 @@ internal object DeepgramAccount {
         val reply = post("$API/auth/grant", key, """{"ttl_seconds":$ttlSeconds}""")
 
         return when (reply) {
-            is Reply.Refused -> Grant.Rejected
+            is Reply.Refused -> refusedGrant(reply.status)
             is Reply.Broken -> Grant.Failed
             is Reply.Ok -> runCatching {
                 val body = Json.parseToJsonElement(reply.body).jsonObject
@@ -71,6 +80,13 @@ internal object DeepgramAccount {
             }.getOrNull() ?: Grant.Failed
         }
     }
+
+    /**
+     * Which refusal a grant met: 401 is the key itself, 403 a key Deepgram knows that lacks the role to
+     * mint tokens (see [Grant.Forbidden]). Apart from [grant] so the split is testable without the network.
+     */
+    internal fun refusedGrant(status: Int): Grant =
+        if (status == 403) Grant.Forbidden else Grant.Rejected
 
     /**
      * Asks Deepgram about the key. Blocking: it belongs on a background thread, and every caller here
@@ -125,8 +141,11 @@ internal object DeepgramAccount {
 
     private sealed interface Reply {
         data class Ok(val body: String) : Reply
-        /** 401 or 403 - Deepgram understood the question and refused to answer it. */
-        data object Refused : Reply
+        /**
+         * 401 or 403 - Deepgram understood the question and refused to answer it. [status] tells the two
+         * apart where that matters (see [grant]); [check] treats them alike.
+         */
+        data class Refused(val status: Int) : Reply
         data class Broken(val reason: String) : Reply
     }
 
@@ -151,7 +170,7 @@ internal object DeepgramAccount {
 
         when (response.statusCode()) {
             200 -> Reply.Ok(response.body())
-            401, 403 -> Reply.Refused
+            401, 403 -> Reply.Refused(response.statusCode())
             else -> Reply.Broken("Deepgram answered ${response.statusCode()}.")
         }
     }.getOrElse { Reply.Broken("Could not reach Deepgram: ${it.message ?: "no answer"}") }

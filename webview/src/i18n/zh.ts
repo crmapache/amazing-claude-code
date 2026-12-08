@@ -881,6 +881,7 @@ export const zh: Dict = {
     errorOff: '运行这个对话的那台机器上，语音输入是关闭的 —— 请到那边的设置里打开。',
     errorMicrophone: '麦克风打不开，可能被别的应用占着。',
     errorKey: 'Deepgram 拒绝了这个密钥。请在语音输入界面里检查。',
+    errorGrant: 'Deepgram 没有为手机签发令牌。请在运行这个对话的那台机器的设置里，在语音输入中添加一个 Member 或更高角色的密钥。',
     errorNetwork: '连不上 Deepgram。请检查网络后重试。',
     errorGeneral: '听写中断了，请再试一次。',
   },

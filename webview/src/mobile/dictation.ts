@@ -565,10 +565,12 @@ export const startDictation = async (handlers: DictationHandlers): Promise<Dicta
 
       socket.onclose = (event) => {
         if (dead) return
-        // 1008/4008-style refusals mean the token was not accepted; anything else mid-dictation is the
-        // network. A close we asked for lands in `close` above and never gets here.
+        // 1008 is Deepgram closing a stream it already opened, over what it was sent (DATA-0000, audio it
+        // could not decode, is one such reason) - the token was accepted at the handshake, so it is
+        // Deepgram's refusal, as at the desk, and not the key's. Anything else mid-dictation is the network.
+        // A close we asked for lands in `close` above and never gets here.
         if (finishing) end()
-        else die(event.code === 1008 ? 'key' : 'network')
+        else die(event.code === 1008 ? 'deepgram' : 'network')
       }
     },
 

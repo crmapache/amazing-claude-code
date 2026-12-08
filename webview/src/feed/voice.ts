@@ -88,7 +88,8 @@ export const voiceGhost = (interim: string): string => interim.trim()
  *
  * The IDE sends a code rather than a sentence (see VoiceDictation.State) because it has one language and
  * this side has them all. Each code is a different thing to do about it: add a key, switch the feature on,
- * find out what else is holding the microphone, fix the key, look at the network, try again later.
+ * find out what else is holding the microphone, fix the key, give the key the member role so it may mint
+ * the phone's token, look at the network, try again later.
  *
  * `remote` is the phone asking. Two of the answers change there and both would otherwise send somebody
  * looking in the wrong place: the key and the switch live in the IDE at the desk, and a phone has no
@@ -108,6 +109,9 @@ export const voiceMessage = (t: Dict, code: string, remote = false): string => {
       return t.voice.errorMicrophone
     case 'key':
       return t.voice.errorKey
+    // Only a phone gets this one: the desk transcribes with the key itself and never asks for a token.
+    case 'grant':
+      return t.voice.errorGrant
     case 'network':
       return t.voice.errorNetwork
     default:

@@ -1169,6 +1169,7 @@ export const en = {
     errorOff: 'Voice input is switched off on the machine this conversation runs on - switch it on there, in Settings.',
     errorMicrophone: 'The microphone would not open. Another application may be holding it.',
     errorKey: 'Deepgram refused the key. Check it on the Voice input screen.',
+    errorGrant: 'Deepgram would not issue a token for the phone. On the machine this conversation runs on, add a key with the Member role or higher - Settings, Voice input.',
     errorNetwork: 'Could not reach Deepgram. Check the network and try again.',
     errorGeneral: 'The dictation stopped. Try again.',
   },

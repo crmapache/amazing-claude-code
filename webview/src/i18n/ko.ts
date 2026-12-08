@@ -881,6 +881,7 @@ export const ko: Dict = {
     errorOff: '이 대화가 도는 컴퓨터에서 음성 입력이 꺼져 있습니다. 그쪽 설정에서 켜 주세요.',
     errorMicrophone: '마이크를 열지 못했습니다. 다른 앱이 쓰고 있을 수 있습니다.',
     errorKey: 'Deepgram이 키를 거절했습니다. 음성 입력 화면에서 확인해 주세요.',
+    errorGrant: 'Deepgram이 휴대폰용 토큰을 발급하지 않았습니다. 이 대화가 도는 컴퓨터의 설정, 음성 입력에서 Member 이상 역할의 키를 넣어 주세요.',
     errorNetwork: 'Deepgram에 닿지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요.',
     errorGeneral: '받아쓰기가 멈췄습니다. 다시 시도해 주세요.',
   },
