@@ -1139,6 +1139,88 @@
   overflow-x: auto;
 }
 
+/* A coloured block (see CodeTokens in Markdown.tsx).
+
+   Every token carries its highlight.js scope whole - `title.function.invoke` - and the colour is picked by
+   the beginning of it, the broad family first and the narrower one after it, so that the later rule wins on
+   equal weight. A scope nobody listed here keeps the colour of the block. The families are roles of
+   tokens.css, which is what recolours them in the light theme. */
+.codeBlock [data-acc-hl^='keyword'],
+.codeBlock [data-acc-hl^='template-tag'],
+.codeBlock [data-acc-hl^='doctag'],
+.codeBlock [data-acc-hl^='selector-tag'] {
+  color: var(--acc-code-keyword);
+}
+
+.codeBlock [data-acc-hl^='string'],
+.codeBlock [data-acc-hl^='regexp'],
+.codeBlock [data-acc-hl^='code'],
+.codeBlock [data-acc-hl^='addition'] {
+  color: var(--acc-code-string);
+}
+
+.codeBlock [data-acc-hl^='number'],
+.codeBlock [data-acc-hl^='literal'],
+.codeBlock [data-acc-hl^='symbol'],
+.codeBlock [data-acc-hl^='bullet'],
+.codeBlock [data-acc-hl^='attr'],
+.codeBlock [data-acc-hl^='variable.constant'] {
+  color: var(--acc-code-number);
+}
+
+.codeBlock [data-acc-hl^='type'],
+.codeBlock [data-acc-hl^='built_in'],
+.codeBlock [data-acc-hl^='class'],
+.codeBlock [data-acc-hl^='selector-class'],
+.codeBlock [data-acc-hl^='selector-id'] {
+  color: var(--acc-code-type);
+}
+
+.codeBlock [data-acc-hl^='title'],
+.codeBlock [data-acc-hl^='section'],
+.codeBlock [data-acc-hl^='link'] {
+  color: var(--acc-code-function);
+}
+
+/* After the titles on purpose: a class name is a title too, and it reads as the type it is. */
+.codeBlock [data-acc-hl^='title.class'] {
+  color: var(--acc-code-type);
+}
+
+.codeBlock [data-acc-hl^='name'],
+.codeBlock [data-acc-hl^='property'],
+.codeBlock [data-acc-hl^='template-variable'],
+.codeBlock [data-acc-hl^='selector-attr'],
+.codeBlock [data-acc-hl^='selector-pseudo'],
+.codeBlock [data-acc-hl^='deletion'] {
+  color: var(--acc-code-tag);
+}
+
+.codeBlock [data-acc-hl^='meta'],
+.codeBlock [data-acc-hl^='char.escape'] {
+  color: var(--acc-code-meta);
+}
+
+/* `this` and `self` are words of the language rather than names somebody chose. */
+.codeBlock [data-acc-hl^='variable.language'] {
+  color: var(--acc-code-keyword);
+}
+
+.codeBlock [data-acc-hl^='comment'],
+.codeBlock [data-acc-hl^='quote'] {
+  color: var(--acc-code-comment);
+  font-style: italic;
+}
+
+.codeBlock [data-acc-hl^='emphasis'] {
+  font-style: italic;
+}
+
+.codeBlock [data-acc-hl^='strong'],
+.codeBlock [data-acc-hl^='section'] {
+  font-weight: 600;
+}
+
 /* Formulas.
 
    KaTeX's own stylesheet travels with the library and therefore reaches the page AFTER this file, so a
