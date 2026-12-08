@@ -385,7 +385,12 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
     private var inventoryListener: (() -> Unit)? = null
 
     /** The tabs as they stood when the project last closed, and as they stand now - see [TabMemory]. */
-    private val memory = TabMemory(TabMemory.fileFor(project.basePath), this)
+    private val memory = TabMemory(
+        file = TabMemory.fileFor(project.basePath),
+        parentDisposable = this,
+        legacy = TabMemory.legacyFileFor(project.basePath),
+        earlier = { TabMemory.earlierFilesFor(project.basePath) },
+    )
 
     /**
      * What each tab was last seen holding - its conversation, model, effort and mode.

@@ -9,6 +9,8 @@ commits.
 
 ## [Unreleased]
 
+- Fixed: updating the IDE emptied the tab strip of every project. The plugin kept each project's open tabs, drafts and recently closed tabs in a folder that carries the IDE's version in its name, such as AndroidStudio2026.2.2, and an update starts with a new, empty folder of its own, so the tabs stayed behind in the old one and nothing moved them. The files now live in the plugin's folder in your home directory, named after the IDE and not its version, so an update finds them where they were. The first start after this update brings back the tabs the previous version of your IDE kept (the most recent ones, if there are several), and the old files are left where they are. Different IDEs, for example Android Studio and Rider, still keep their own tabs for the same project. Turning off Tabs on start also deletes the copy in the old place.
+
 ## [0.13.69] - 2026-12-07
 
 - Changed: a small internal update with no visible effect. To list the files a turn changed under its answer, the plugin keeps git snapshots of the project in a folder of its own, apart from your repository. New tests now check that keeping directly: a lock left behind by an interrupted git does not block the next snapshot, snapshots of projects not opened for two weeks are cleared away, a file over 8 MB is skipped without upsetting the files read after it, and a git that is missing or never answers is given up on after its time limit. The plugin's own code is unchanged. The plugin works exactly as before.
