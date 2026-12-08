@@ -365,6 +365,8 @@ val buildWebview by tasks.registering(Exec::class) {
         webviewDir.file("remote.html"),
         webviewDir.file("vite.config.ts"),
         webviewDir.file("tsconfig.json"),
+        // The check that fails the build when the harness leaks into it (see the script).
+        webviewDir.file("scripts/check-bundle.mjs"),
     )
     outputs.dir(webviewDist)
 }

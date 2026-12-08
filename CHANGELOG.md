@@ -9,7 +9,16 @@ commits.
 
 ## [Unreleased]
 
-- Fixed: updating the IDE emptied the tab strip of every project. The plugin kept each project's open tabs, drafts and recently closed tabs in a folder that carries the IDE's version in its name, such as AndroidStudio2026.2.2, and an update starts with a new, empty folder of its own, so the tabs stayed behind in the old one and nothing moved them. The files now live in the plugin's folder in your home directory, named after the IDE and not its version, so an update finds them where they were. The first start after this update brings back the tabs the previous version of your IDE kept (the most recent ones, if there are several), and the old files are left where they are. Different IDEs, for example Android Studio and Rider, still keep their own tabs for the same project. Turning off Tabs on start also deletes the copy in the old place.
+- Fixed: updating the IDE emptied the tab strip of every project. The plugin kept each project's open tabs, drafts, pins and recently closed tabs in a folder that carries the IDE's version in its name, such as AndroidStudio2026.2.2, and an update starts with a new, empty folder of its own, so the tabs stayed behind in the old one and nothing moved them. The files now live in the plugin's folder in your home directory, named after the IDE and not its version, so an update finds them where they were. The first start after this update brings back the tabs the previous version of your IDE kept (the most recent ones, if there are several), and the old files are left where they are. Different IDEs, for example Android Studio and Rider, still keep their own tabs for the same project. Turning off Tabs on start also deletes the copy in the old place.
+
+## [0.13.70] - 2026-12-08
+
+- Added: code in answers is colored by its language. A block whose fence names a language, such as dart, ts, bash or json, is drawn in the colors of that language, in the dark and the light theme alike; a block that names no language stays plain, as before. Paths inside a colored block still open the file, and copying a block copies exactly the text it had. Each language is fetched the first time a block in it appears, so a conversation only loads the languages it uses.
+- Added: pinned messages survive a restart. Until now a tab came back after a restart of the IDE with its conversation and its draft but with no pins. Now the pins come back too, also after a reload of the panel and when a closed tab is opened again. A tab opens on the end of a long conversation, so a pin on something said much earlier stands on its line at the top of the strip; click it, and the conversation loads up to that message and goes to it.
+- Fixed: dictating from a paired phone failed on the first press with "Deepgram refused the key", while dictation at the desk worked with the same key. The phone asks the IDE for a short-lived token, and Deepgram issues one only to a key with the Member role or higher; a key without a role still transcribes at the desk, which never asks for a token. The phone now says that a key with the Member role is needed, instead of sending you to replace a key that works.
+- Fixed: on the phone, a dictation that Deepgram stopped in the middle, for example over audio it could not read, was reported as a refused key. It now says that Deepgram stopped the dictation, as the desk does.
+- Fixed: in French, the messages about voice input and about usage statistics sent you to "Paramètres", while the menu calls that screen "Réglages". They now use the menu's name.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
 
 ## [0.13.69] - 2026-12-07
 
@@ -1197,7 +1206,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.69...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.70...HEAD
+[0.13.70]: https://github.com/crmapache/amazing-claude-code/compare/0.13.69...0.13.70
 [0.13.69]: https://github.com/crmapache/amazing-claude-code/compare/0.13.68...0.13.69
 [0.13.68]: https://github.com/crmapache/amazing-claude-code/compare/0.13.67...0.13.68
 [0.13.67]: https://github.com/crmapache/amazing-claude-code/compare/0.13.66...0.13.67
