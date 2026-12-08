@@ -1,4 +1,5 @@
 import type { FastModeReport } from './fastMode'
+import type { SavedPin } from './pins'
 import type {
   AgentEvent,
   AgentStatus,
@@ -67,13 +68,29 @@ export interface PanelState {
    * The messages pinned to the top of this conversation, by their number in the feed and in the order
    * they were pinned - see feed/pins.ts.
    *
+   * A pin brought back by the IDE (see savedPins) goes by the transcript's name for the message instead:
+   * the numbers of the feed it was put up in are gone, and a pin outliving its feed by its number would
+   * point at a different message with a straight face. Both answer for the same row (see isPinned).
+   *
    * Here rather than in a state of App's own for the sake of two things that come free with it: the pins
-   * belong to a tab and travel with it while other tabs print into their own feeds, and they are gone
-   * the moment the conversation is (a tab closed, a journal replayed afresh). That last one is not a
-   * nicety - the numbers of the rows start over from one when the feed is reset, so a pin outliving its
-   * feed would point at a different message with a straight face.
+   * belong to a tab and travel with it while other tabs print into their own feeds, and they are gone the
+   * moment the conversation is (a tab closed, /clear).
    */
   pins: readonly string[]
+  /**
+   * The pins that came back from the IDE, with the line each shows while its message is above what is
+   * loaded (see SavedPin in feed/pins.ts).
+   */
+  savedPins: readonly SavedPin[]
+  /**
+   * Whether the pins here are a word worth reporting to the IDE: put up or taken off here, dropped with the
+   * conversation (/clear, a rewind), or handed back by the IDE itself.
+   *
+   * What it guards against is a feed reset - a reload of the page, a tab opened again, a terminal giving
+   * the conversation back: the state starts over with no pins at all, and that empty list is not anybody's
+   * decision. Reported, it would wipe the very pins the IDE is about to hand back (see the `pins` message).
+   */
+  pinsKnown: boolean
   /** The text of the answer being printed right now. It lives until the finished message arrives. */
   streamingText: string
   /**
@@ -641,6 +658,8 @@ export type PanelAction =
   | { kind: 'dismissError'; id: string }
   /** A message pinned to the top of the conversation, or unpinned - see togglePin in feed/pins.ts. */
   | { kind: 'pin'; id: string }
+  /** The pins the IDE kept for this tab, handed back after a restart or a reset of its feed - see SavedPin. */
+  | { kind: 'pinsRestored'; pins: SavedPin[] }
   /**
    * The turn has stopped on a person's decision (a permission/ask/plan of the main stream) - from this
    * moment on the time goes into pausedMs rather than into the "Claude is thinking" counter.
@@ -654,6 +673,8 @@ export type PanelAction =
 export const initialPanelState: PanelState = {
   items: [],
   pins: [],
+  savedPins: [],
+  pinsKnown: false,
   streamingText: '',
   streamingThinking: '',
   status: 'idle',

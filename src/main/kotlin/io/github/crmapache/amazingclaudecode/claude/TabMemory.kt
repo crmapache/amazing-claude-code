@@ -82,6 +82,20 @@ internal class TabMemory(
         val fast: Boolean = false,
         /** What was being written in its input field, as the panel sent it (see draftMemory.ts). */
         val draft: JsonObject?,
+        /** The messages pinned over its conversation (see [Pin]). */
+        val pins: List<Pin> = emptyList(),
+    )
+
+    /**
+     * A message pinned over a tab's conversation, as the panel sent it (see SavedPin in feed/pins.ts): the
+     * transcript's name for the message, which a restart does not change, and what the strip shows of it while
+     * the message is above what the tab has loaded - a tab comes back holding only the end of its conversation.
+     */
+    data class Pin(
+        val uuid: String,
+        /** Who said it - "you", "auto" (the panel, on the person's behalf) or "claude". */
+        val who: String,
+        val line: String,
     )
 
     /**
@@ -212,6 +226,12 @@ internal class TabMemory(
 
         private const val VERSION = 1
 
+        /** As many pins as the strip holds (PIN_LIMIT in feed/pins.ts). */
+        private const val MAX_PINS = 3
+
+        /** The longest line the panel makes of a pin (PIN_LINE_CHARS in feed/pins.ts), and its ellipsis. */
+        private const val MAX_PIN_LINE_CHARS = 201
+
         /**
          * The file for a project: its name, readable in a listing, and a hash of its path, which is what
          * tells two checkouts of one repository apart.
@@ -255,6 +275,19 @@ internal class TabMemory(
             if (tab.mode.isNotEmpty()) put("mode", tab.mode)
             if (tab.fast) put("fast", true)
             tab.draft?.takeIf { it.toString().length <= MAX_DRAFT_CHARS }?.let { put("draft", it) }
+            if (tab.pins.isNotEmpty()) {
+                putJsonArray("pins") {
+                    for (pin in tab.pins) {
+                        add(
+                            buildJsonObject {
+                                put("uuid", pin.uuid)
+                                put("who", pin.who)
+                                put("line", pin.line)
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         /**
@@ -299,8 +332,22 @@ internal class TabMemory(
                 mode = tab.string("mode"),
                 fast = (tab["fast"] as? JsonPrimitive)?.booleanOrNull == true,
                 draft = tab["draft"] as? JsonObject,
+                pins = pinsOf(tab["pins"] as? JsonArray),
             )
         }
+
+        /**
+         * Pins read back - from the file, or from the panel (see ClaudeSessionHub.savePins) - leniently: one that
+         * does not read is dropped rather than taking the others with it, and no more are kept than the strip holds.
+         * The line is cut where the panel cuts it: it is a line of a strip, and the file is rewritten on every change.
+         */
+        fun pinsOf(array: JsonArray?): List<Pin> = array.orEmpty()
+            .mapNotNull { element ->
+                val pin = element as? JsonObject ?: return@mapNotNull null
+                val uuid = pin.string("uuid").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                Pin(uuid = uuid, who = pin.string("who"), line = pin.string("line").take(MAX_PIN_LINE_CHARS))
+            }
+            .take(MAX_PINS)
 
         /**
          * The tabs worth bringing back, in their order, and the one to show.

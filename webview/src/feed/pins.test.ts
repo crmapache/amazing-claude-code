@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { PIN_LIMIT, isPinnable, pinHint, pinLine, pinnedRows, togglePin } from './pins'
+import { PIN_LIMIT, entryKey, isPinnable, isPinned, pinHint, pinLine, pinnedRows, restoredPins, savedPins, togglePin } from './pins'
+import type { SavedPin } from './pins'
 import type { FeedRowItem, TextItem, UserItem } from './types'
 
 const sent = (id: string, text: string, extra: Partial<UserItem> = {}): UserItem => ({
@@ -11,11 +12,12 @@ const sent = (id: string, text: string, extra: Partial<UserItem> = {}): UserItem
   ...extra,
 })
 
-const answered = (id: string, text: string): TextItem => ({
+const answered = (id: string, text: string, extra: Partial<TextItem> = {}): TextItem => ({
   id,
   kind: 'text',
   paragraphs: [{ parts: [{ text }] }],
   source: text,
+  ...extra,
 })
 
 describe('what can be pinned', () => {
@@ -47,13 +49,24 @@ describe('pinning and unpinning', () => {
   it('lets one go even when the strip is full', () => {
     expect(togglePin(['a', 'b', 'c'], 'b')).toEqual(['a', 'c'])
   })
+
+  /**
+   * A pin brought back from disk names its message by the transcript's name, while the card's button asks by
+   * the row's number: the press has to find the pin under the other name, or it would put up a second one.
+   */
+  it('takes off a pin that names the message by the transcript name', () => {
+    const item = sent('user-1', 'hi', { uuid: 'u-1' })
+
+    expect(isPinned(['u-1'], item)).toBe(true)
+    expect(togglePin(['u-1'], 'user-1', item)).toEqual([])
+  })
 })
 
 describe('the strip', () => {
   const rows: FeedRowItem[] = [sent('user-1', 'first'), answered('i-2', 'second'), sent('user-3', 'third')]
 
   it('stands in the order of the conversation, not of the pinning', () => {
-    expect(pinnedRows(rows, ['user-3', 'user-1']).map((item) => item.id)).toEqual(['user-1', 'user-3'])
+    expect(pinnedRows(rows, ['user-3', 'user-1']).map(entryKey)).toEqual(['user-1', 'user-3'])
   })
 
   /** A conversation cleared, a journal replayed afresh: the pin names a row that is not there any more. */
@@ -63,6 +76,56 @@ describe('the strip', () => {
 
   it('is empty when nothing is pinned', () => {
     expect(pinnedRows(rows, [])).toEqual([])
+  })
+
+  /**
+   * A tab comes back with the end of its conversation: a pin on something said earlier has no row yet, and
+   * stands on its remembered line, above all that is loaded - it is older than all of it.
+   */
+  it('keeps a pin from disk on its line until its row is loaded, above the rest', () => {
+    const named: FeedRowItem[] = [sent('user-1', 'first', { uuid: 'u-1' }), answered('i-2', 'second', { uuid: 'u-2' })]
+    const saved: SavedPin[] = [
+      { uuid: 'u-2', who: 'claude', line: 'second' },
+      { uuid: 'u-0', who: 'you', line: 'long ago' },
+    ]
+
+    expect(pinnedRows(named, ['u-2', 'u-0'], saved).map(entryKey)).toEqual(['u-0', 'i-2'])
+  })
+})
+
+describe('the pins the IDE keeps', () => {
+  /**
+   * By the transcript's name, which a restart does not change, and with the line the strip shows while the
+   * message is above what is loaded.
+   */
+  it('names each message the way the transcript does, with its line', () => {
+    const items = [sent('user-1', 'fix the build', { uuid: 'u-1' }), answered('i-2', 'Done.', { uuid: 'u-2' })]
+
+    expect(savedPins(items, ['i-2', 'user-1'], [])).toEqual([
+      { uuid: 'u-2', who: 'claude', line: 'Done.' },
+      { uuid: 'u-1', who: 'you', line: 'fix the build' },
+    ])
+  })
+
+  /** An answer still being printed has no name yet: it is kept the moment the event finishing it names it. */
+  it('leaves out a pin whose message has no name yet', () => {
+    expect(savedPins([sent('user-1', 'hi')], ['user-1', 'i-9'], [])).toEqual([])
+  })
+
+  it('keeps a pin from disk whose message is not loaded as it came', () => {
+    const away: SavedPin = { uuid: 'u-0', who: 'auto', line: 'carry on' }
+    expect(savedPins([], ['u-0'], [away])).toEqual([away])
+  })
+
+  /** Written by another version of the panel, maybe a newer one: what does not read is left out alone. */
+  it('checks what comes back rather than trusting it', () => {
+    const raw = [{ uuid: 'u-1', who: 'you', line: 'a' }, { uuid: 7 }, 'nonsense', { uuid: 'u-2', who: 'robot', line: 'b' }]
+
+    expect(restoredPins(raw)).toEqual([
+      { uuid: 'u-1', who: 'you', line: 'a' },
+      { uuid: 'u-2', who: 'claude', line: 'b' },
+    ])
+    expect(restoredPins('nonsense')).toEqual([])
   })
 })
 

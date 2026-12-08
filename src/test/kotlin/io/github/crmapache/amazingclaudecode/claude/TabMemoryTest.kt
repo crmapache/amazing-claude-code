@@ -8,6 +8,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -45,10 +46,33 @@ class TabMemoryTest {
                 tab("b", conversation = "c-2", parent = "main", draft = """{"tokens":[{"kind":"text","value":"half a"}],"quotes":[]}"""),
                 // Fast mode was asked for this conversation, and it comes back asking (see SessionLaunch.fast).
                 tab("c", conversation = "c-3").copy(fast = true),
+                // Its pins too, by the transcript's names for the messages (see SavedPin in feed/pins.ts).
+                tab("d", conversation = "c-4").copy(
+                    pins = listOf(TabMemory.Pin("u-1", "you", "fix the build"), TabMemory.Pin("u-2", "claude", "Done.")),
+                ),
             ),
         )
 
         assertEquals(state, TabMemory.decode(TabMemory.encode(state)))
+    }
+
+    /*
+     * Written by another version of the panel, maybe a newer one, and read back on every start: a pin that does
+     * not read is left out alone, and no more are kept than the strip holds.
+     */
+    @Test
+    fun `pins are read leniently and no more than the strip holds`() {
+        val pins = TabMemory.pinsOf(
+            Json.parseToJsonElement(
+                """[{"uuid":"u-1","who":"you","line":"a"},{"who":"you"},42,{"uuid":"u-2","line":"b"},
+                   {"uuid":"u-3","line":"c"},{"uuid":"u-4","line":"d"}]""",
+            ) as JsonArray,
+        )
+
+        assertEquals(listOf("u-1", "u-2", "u-3"), pins.map { it.uuid })
+
+        val long = Json.parseToJsonElement("""[{"uuid":"u","line":"${"x".repeat(500)}"}]""") as JsonArray
+        assertEquals(201, TabMemory.pinsOf(long).single().line.length)
     }
 
     /* A broken list of tabs must never stand between a person and the panel. */

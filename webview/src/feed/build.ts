@@ -13,7 +13,7 @@ import type {
 import { carriesPick, modelFamily, normalizeMode, sameModel } from '../catalog'
 import { parseParagraphs } from './markdown'
 import { initialPanelState, push, type PanelAction, type PanelState } from './panelState'
-import { togglePin } from './pins'
+import { isPinnable, togglePin } from './pins'
 import { applyApiRetry, closeRetry, closeRetryFor } from './retry'
 import { declineSuggestion, takeSuggestion, withoutSuggestion } from './suggestion'
 import {
@@ -315,11 +315,22 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
       return { ...state, items: state.items.filter((item) => item.id !== action.id) }
 
     case 'pin': {
+      // The message itself, when the feed holds it: the pin on it may be under the transcript's name rather
+      // than this number (see isPinned). Not there for an answer still being printed, nor for a pin taken
+      // off from the strip while its message is above what is loaded.
+      const item = state.items.find((one) => one.id === action.id)
       // Unchanged when the strip is full and this one is not on it (see togglePin): a state left alone is
       // a feed not rebuilt.
-      const pins = togglePin(state.pins, action.id)
-      return pins === state.pins ? state : { ...state, pins }
+      const pins = togglePin(state.pins, action.id, item && isPinnable(item) ? item : undefined)
+      return pins === state.pins ? state : { ...state, pins, pinsKnown: true }
     }
+
+    // What the panel has of its own goes first: the IDE hands the pins back on every reset of the feed, and a
+    // panel that kept its state through a reload of the page already holds them - and maybe a pin newer
+    // than what the IDE heard last.
+    case 'pinsRestored':
+      if (state.pins.length > 0) return state.pinsKnown ? state : { ...state, pinsKnown: true }
+      return { ...state, pins: action.pins.map((pin) => pin.uuid), savedPins: action.pins, pinsKnown: true }
 
     // Deliberately idempotent: App.tsx sends them on every change of awaitsYou without tracking whether
     // the same one has already been sent - leaning on the reducer is simpler than keeping a ref for it.
@@ -1060,6 +1071,16 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
   }
   state.background.forEach((task) => live.add(task.id))
 
+  // A pin brought back from disk names its message by the transcript's name, and may name one above what is
+  // loaded (see SavedPin). That one stays unless the whole of what the feed held went: the rewind cut below
+  // everything loaded, so it is older than the cut - or the cut was above it all, and it went too.
+  const named = new Set<string>()
+  for (const item of kept) if (isPinnable(item) && item.uuid) named.add(item.uuid)
+  const cutAway = new Set<string>()
+  for (const item of state.items.slice(kept.length)) if (isPinnable(item) && item.uuid) cutAway.add(item.uuid)
+  const away = (pin: string) => !all && !cutAway.has(pin) && state.savedPins.some((one) => one.uuid === pin)
+  const pins = state.pins.filter((pin) => live.has(pin) || named.has(pin) || away(pin))
+
   const keep = <T,>(record: Record<string, T>, alive: (key: string, value: T) => boolean): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([key, value]) => alive(key, value)))
 
@@ -1073,7 +1094,8 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
       ? kept
       : [...kept, { id: `rewound-${state.seq}`, kind: 'checkpoint', chip: 'REWIND', target: '', targetKey: 'rewound' }],
     seq: state.seq + 1,
-    pins: state.pins.filter((id) => live.has(id)),
+    pins,
+    pinsKnown: state.pinsKnown || pins.length !== state.pins.length,
     streamingText: '',
     streamingId: undefined,
     streamingThinking: '',
@@ -1532,6 +1554,10 @@ const applyAgentEvent = (
         starting: false,
         suggestion: undefined,
         suggestionDeclined: undefined,
+        // The messages they named are gone from the feed and from the conversation alike.
+        pins: [],
+        savedPins: [],
+        pinsKnown: true,
         items: [
           { id: `cleared-${state.seq}`, kind: 'checkpoint', chip: 'CLEAR', target: '', targetKey: 'cleared' },
         ],

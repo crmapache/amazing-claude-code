@@ -35,7 +35,49 @@ export type PinnedItem = UserItem | TextItem
 export const isPinnable = (item: FeedItem): item is PinnedItem => item.kind === 'user' || item.kind === 'text'
 
 /**
- * Pin or unpin, by the row's number in the feed.
+ * A pin as the IDE keeps it across a restart (see TabMemory on the plugin's side): the transcript's name for
+ * the message, and what the strip shows of it while that message is not in the feed.
+ *
+ * By the transcript's name rather than by the row's number, because the numbers start over every time a feed
+ * is built afresh, and a restart builds every feed afresh. The name is the one the CLI files the line under -
+ * for a message of one's own the very name the panel gave it on Send (see newMessageUuid), for an answer the
+ * event's own - so a conversation read back off the disk carries it on the same rows.
+ *
+ * The line travels too because a tab comes back holding only the end of its conversation (see
+ * ClaudeHistory.opening): a pin on something said earlier has no row to be drawn from until the pages above
+ * are loaded, and a strip that silently held two pins out of three would read as a pin lost.
+ */
+export interface SavedPin {
+  uuid: string
+  who: 'you' | 'auto' | 'claude'
+  line: string
+}
+
+/**
+ * A line of the strip: a row of the feed, or a pin that came back from disk and whose message is above
+ * what is loaded (see SavedPin).
+ */
+export type PinnedEntry = PinnedItem | (SavedPin & { kind: 'away' })
+
+/**
+ * Whether a pin names this message.
+ *
+ * A pin is the row's number in the feed when it was put up here, and the transcript's name when it came back
+ * from disk - and it has to answer to both. The number is all an answer still being printed has (see
+ * streamingId); the name is all a pin brought back by the IDE has, the numbers of the feed it was put up in
+ * being gone.
+ */
+const names = (pin: string, item: PinnedItem): boolean => pin === item.id || (item.uuid !== undefined && pin === item.uuid)
+
+/** The pin that names this message, if one does. */
+const pinOf = (pins: readonly string[], item: PinnedItem): string | undefined => pins.find((pin) => names(pin, item))
+
+export const isPinned = (pins: readonly string[], item: FeedItem): boolean =>
+  isPinnable(item) && pinOf(pins, item) !== undefined
+
+/**
+ * Pin or unpin: [id] is the row's number in the feed, or a pin's own key when it is taken off from the strip,
+ * and [item] the message the number names, when the feed holds it - the pin on it may be under its other name.
  *
  * A full strip takes nothing new, and the same array comes back: the buttons are dead by then anyway (see
  * PinButton), and the rule lives here rather than only in them because it is the one that decides what a
@@ -44,8 +86,9 @@ export const isPinnable = (item: FeedItem): item is PinnedItem => item.kind === 
  * What the strip shows is the order of the conversation itself (see pinnedRows), not the order kept here:
  * three pins read as a small table of contents only while they stand in the order they were said in.
  */
-export const togglePin = (pins: readonly string[], id: string): readonly string[] => {
-  if (pins.includes(id)) return pins.filter((one) => one !== id)
+export const togglePin = (pins: readonly string[], id: string, item?: PinnedItem): readonly string[] => {
+  const held = item ? pinOf(pins, item) : pins.find((pin) => pin === id)
+  if (held !== undefined) return pins.filter((pin) => pin !== held)
   // The very same array when there is no room: the reducer above compares it and leaves the state alone.
   return pins.length >= PIN_LIMIT ? pins : [...pins, id]
 }
@@ -54,11 +97,68 @@ export const togglePin = (pins: readonly string[], id: string): readonly string[
  * The pinned rows, in the order they stand in the conversation.
  *
  * Resolved against the feed rather than remembered as text: a pin that names a row no longer there - a
- * conversation cleared, a journal replayed afresh - simply drops out of the strip instead of leading
- * somewhere that no longer exists.
+ * conversation cleared, a message rewound away - simply drops out of the strip instead of leading somewhere
+ * that no longer exists.
+ *
+ * The one exception is a pin brought back from disk whose row is not loaded yet ([saved]): it stands on its
+ * remembered line, ABOVE everything loaded - a tab comes back with the end of its conversation, so what is
+ * not loaded is older than all of it.
  */
-export const pinnedRows = (rows: readonly FeedRowItem[], pins: readonly string[]): PinnedItem[] =>
-  pins.length === 0 ? [] : rows.filter((item): item is PinnedItem => isPinnable(item) && pins.includes(item.id))
+export const pinnedRows = (
+  rows: readonly FeedRowItem[],
+  pins: readonly string[],
+  saved: readonly SavedPin[] = [],
+): PinnedEntry[] => {
+  if (pins.length === 0) return []
+
+  const loaded = rows.filter((item): item is PinnedItem => isPinnable(item) && pinOf(pins, item) !== undefined)
+  const away = saved.filter((pin) => pins.includes(pin.uuid) && !loaded.some((item) => item.uuid === pin.uuid))
+  return [...away.map((pin) => ({ ...pin, kind: 'away' as const })), ...loaded]
+}
+
+/** The key a line of the strip goes by - what jumping to it and unpinning it are asked with. */
+export const entryKey = (entry: PinnedEntry): string => (entry.kind === 'away' ? entry.uuid : entry.id)
+
+/**
+ * The pins as the IDE keeps them (see SavedPin), read off the feed as it stands.
+ *
+ * A pin whose row carries no name yet is left out: an answer still being printed is named by the event that
+ * finishes it, and it is kept from that moment on. Read over [items] rather than over the rows for exactly
+ * that reason - the row of a printing answer is not in them, and it has no name to be kept by.
+ */
+export const savedPins = (
+  items: readonly FeedItem[],
+  pins: readonly string[],
+  saved: readonly SavedPin[],
+): SavedPin[] =>
+  pins.flatMap((pin): SavedPin[] => {
+    const item = items.find((one): one is PinnedItem => isPinnable(one) && names(pin, one))
+    if (item?.uuid) return [{ uuid: item.uuid, who: whoSaid(item), line: pinLine(item) }]
+
+    const away = item ? undefined : saved.find((one) => one.uuid === pin)
+    return away ? [away] : []
+  })
+
+/**
+ * Pins handed back by the IDE, checked rather than trusted: they were written by another version of the
+ * panel, maybe a newer one. One that does not read is left out rather than taking the others with it.
+ */
+export const restoredPins = (raw: unknown): SavedPin[] =>
+  (Array.isArray(raw) ? raw : [])
+    .flatMap((one): SavedPin[] => {
+      if (typeof one !== 'object' || one === null) return []
+
+      const { uuid, who, line } = one as Record<string, unknown>
+      if (typeof uuid !== 'string' || !uuid || typeof line !== 'string') return []
+      return [{ uuid, who: who === 'you' || who === 'auto' ? who : 'claude', line: line.slice(0, PIN_LINE_CHARS + 1) }]
+    })
+    .slice(0, PIN_LIMIT)
+
+/** Who said a pinned message, by the word over its line in the strip. */
+const whoSaid = (item: PinnedItem): SavedPin['who'] => {
+  if (item.kind === 'text') return 'claude'
+  return item.auto ? 'auto' : 'you'
+}
 
 /**
  * A sent message as plain text - the chips wearing the captions they wear on screen rather than the paths
@@ -86,9 +186,14 @@ const pinText = (item: PinnedItem): string =>
  */
 const PIN_LINE_CHARS = 200
 
-/** The pinned message on one line: whitespace collapsed, and only as much of it as a line can want. */
-export const pinLine = (item: PinnedItem): string => {
-  const text = pinText(item).replace(/\s+/g, ' ').trim()
+/**
+ * The pinned message on one line: whitespace collapsed, and only as much of it as a line can want. A pin
+ * brought back from disk has nothing but its line (see SavedPin).
+ */
+export const pinLine = (entry: PinnedEntry): string => {
+  if (entry.kind === 'away') return entry.line
+
+  const text = pinText(entry).replace(/\s+/g, ' ').trim()
   return text.length > PIN_LINE_CHARS ? `${text.slice(0, PIN_LINE_CHARS)}…` : text
 }
 
@@ -99,4 +204,4 @@ export const pinLine = (item: PinnedItem): string => {
  * in the panel, 220 pixels wide, and text that gets past the source unfolds into a strip down the whole
  * window with no way to scroll it (see chipTitle and tooltip.module.css).
  */
-export const pinHint = (item: PinnedItem): string => hintPreview(pinText(item))
+export const pinHint = (entry: PinnedEntry): string => hintPreview(entry.kind === 'away' ? entry.line : pinText(entry))

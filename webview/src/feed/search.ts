@@ -144,10 +144,11 @@ export const chatHits = (hits: readonly SearchHit[], conversationId: string): Se
  * The row of the feed a hit stands in, if it is on screen: by the transcript's name of the message
  * when the feed knows it, and by the words themselves when it does not.
  *
- * A message read off the disk carries its uuid (see UserItem.uuid); the person's own live message
- * does not - it went into the feed at the press of Send, before the transcript had a line for it. Its
- * text is what it was, though, and a hit on it carries that text whole, so the words are compared. Not
- * for the answers: an answer's uuid comes with the event that brought it, live or replayed.
+ * A message read off the disk carries its uuid (see UserItem.uuid), and so does the person's own live
+ * message: it is named on the press of Send, and the CLI files it under that name (see newMessageUuid).
+ * The words are what is left for a row that was never named - a remark said as the answer to a plan
+ * rather than as a message of its own. Not for the answers: an answer's uuid comes with the event that
+ * brought it, live or replayed.
  */
 export const rowOf = (items: readonly FeedItem[], hit: SearchHit): string | undefined => {
   const named = items.find((item) => (item.kind === 'user' || item.kind === 'text') && item.uuid === hit.uuid)

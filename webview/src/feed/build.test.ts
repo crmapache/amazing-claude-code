@@ -4465,6 +4465,24 @@ describe('a conversation cut back by a rewind', () => {
 
     const cut = reducePanel(state, { kind: 'rewound', uuid: 'u-2' }, NOW)
     expect(cut.pins).toEqual([first.id])
+    expect(cut.pinsKnown).toBe(true)
+  })
+
+  /**
+   * A pin brought back from disk may name a message above what is loaded. A rewind that found its message in
+   * the feed cut below everything loaded, so that one is older than the cut and stays; a pin brought back on
+   * a loaded row goes with that row like any other.
+   */
+  it('keeps a pin from disk above what is loaded, and drops one on a row the rewind took', () => {
+    const saved = [
+      { uuid: 'u-0', who: 'you' as const, line: 'long ago' },
+      { uuid: 'u-3', who: 'you' as const, line: 'third' },
+    ]
+    const state = reducePanel(threeTurns(), { kind: 'pinsRestored', pins: saved }, NOW)
+
+    expect(reducePanel(state, { kind: 'rewound', uuid: 'u-2' }, NOW).pins).toEqual(['u-0'])
+    // Not found in the feed and everything cut: the rewind went above all of it, the pin from disk included.
+    expect(reducePanel(state, { kind: 'rewound', uuid: 'u-gone', all: true }, NOW).pins).toEqual([])
   })
 
   it('puts the task list back to the last one the kept part had', () => {
@@ -4653,5 +4671,59 @@ describe("the CLI's guess at the next message", () => {
     expect(reducePanel(waiting, { kind: 'rewound', uuid: 'u-1', all: true }, NOW).suggestion).toBeUndefined()
     expect(reducePanel(waiting, { kind: 'processExited', exitCode: 1 }, NOW).suggestion).toBeUndefined()
     expect(reducePanel(waiting, { kind: 'processReplaced' }, NOW).suggestion).toBeUndefined()
+  })
+})
+
+describe('pins kept across a restart', () => {
+  const NOW = 1_700_000_000_000
+  const named = (text: string, uuid: string): AgentEvent => ({ ...textEvent(text), uuid }) as AgentEvent
+
+  it('takes the pins the IDE hands back into a tab that holds none', () => {
+    const pins = [{ uuid: 'a-1', who: 'claude' as const, line: 'Done.' }]
+    const state = reducePanel(play([named('Done.', 'a-1')]), { kind: 'pinsRestored', pins }, NOW)
+
+    expect(state.pins).toEqual(['a-1'])
+    expect(state.savedPins).toEqual(pins)
+    expect(state.pinsKnown).toBe(true)
+  })
+
+  /** A page reloaded with its state kept already holds its pins - maybe one newer than what the IDE heard. */
+  it('keeps the pins a tab already holds over the ones handed back', () => {
+    let state = play([named('Done.', 'a-1')])
+    state = reducePanel(state, { kind: 'pin', id: state.items[0]!.id }, NOW)
+
+    const after = reducePanel(state, { kind: 'pinsRestored', pins: [{ uuid: 'x', who: 'you', line: 'other' }] }, NOW)
+    expect(after.pins).toEqual(state.pins)
+  })
+
+  /** A reset feed holds no pins, and that is nobody's decision - the IDE must not be told so. */
+  it('does not count the empty pins of a fresh tab as a word', () => {
+    expect(initialPanelState.pinsKnown).toBe(false)
+  })
+
+  /**
+   * Pinned while it was being printed, an answer is pinned by the number it takes, and it keeps that number
+   * when it settles - the pin stays on it, now with a name it can be kept by.
+   */
+  it('keeps a pin put on an answer while it was printed', () => {
+    const printing = play([
+      { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Wor' } } },
+    ])
+    const pinned = reducePanel(printing, { kind: 'pin', id: printing.streamingId! }, NOW)
+    const settled = play([named('Working on it.', 'a-7')], pinned)
+
+    const answer = settled.items.find((item) => item.kind === 'text')!
+    expect(settled.pins).toEqual([answer.id])
+    expect(answer).toMatchObject({ uuid: 'a-7' })
+  })
+
+  it('drops every pin with the conversation on /clear', () => {
+    let state = play([named('Done.', 'a-1')])
+    state = reducePanel(state, { kind: 'pinsRestored', pins: [{ uuid: 'a-0', who: 'you', line: 'before' }] }, NOW)
+
+    const cleared = play([{ type: 'conversation_reset' }], state)
+    expect(cleared.pins).toEqual([])
+    expect(cleared.savedPins).toEqual([])
+    expect(cleared.pinsKnown).toBe(true)
   })
 })

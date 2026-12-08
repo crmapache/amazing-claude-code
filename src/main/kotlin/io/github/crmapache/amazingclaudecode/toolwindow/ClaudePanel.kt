@@ -730,6 +730,9 @@ internal class ClaudePanel(
             // and neither is the desk's.
             "saveDraft" -> hub.saveDraft(field("sessionId"), payload["draft"] as? JsonObject)
 
+            // The pins over a tab's conversation, at the same door and for the same reason: the phone keeps its own.
+            "savePins" -> hub.savePins(field("sessionId"), payload["pins"] as? JsonArray)
+
             "tabShown" -> hub.showTab(field("sessionId"))
 
             // A closed tab opened again, and one of the panel's own tabs closed so that it can be (see
