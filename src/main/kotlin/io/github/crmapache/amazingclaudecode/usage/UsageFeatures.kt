@@ -1,9 +1,9 @@
 package io.github.crmapache.amazingclaudecode.usage
 
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * The features the anonymous usage report may name, and what counts as a use of each.
@@ -343,8 +343,6 @@ internal object UsageFeatures {
         "setRelayUrl" -> "relay"
         else -> null
     }
-
-    private fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     const val SCREEN = "screen:"
 

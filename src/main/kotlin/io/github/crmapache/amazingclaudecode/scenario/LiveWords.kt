@@ -1,9 +1,8 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -50,14 +49,14 @@ internal object LiveWords {
         if (!line.contains("\"text_delta\"") && !line.contains("\"content_block_start\"")) return null
 
         val event = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return null
-        if (event.str("type") != "stream_event" || event.str("parent_tool_use_id").isNotEmpty()) return null
+        if (event.text("type") != "stream_event" || event.text("parent_tool_use_id").isNotEmpty()) return null
 
         val inner = event["event"] as? JsonObject ?: return null
-        return when (inner.str("type")) {
-            "content_block_start" -> BREAK.takeIf { (inner["content_block"] as? JsonObject)?.str("type") == "text" }
+        return when (inner.text("type")) {
+            "content_block_start" -> BREAK.takeIf { (inner["content_block"] as? JsonObject)?.text("type") == "text" }
             "content_block_delta" -> (inner["delta"] as? JsonObject)
-                ?.takeIf { it.str("type") == "text_delta" }
-                ?.str("text")
+                ?.takeIf { it.text("type") == "text_delta" }
+                ?.text("text")
                 ?.takeIf { it.isNotEmpty() }
             else -> null
         }
@@ -134,6 +133,4 @@ internal object LiveWords {
         }
         return open
     }
-
-    private fun JsonObject.str(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 }

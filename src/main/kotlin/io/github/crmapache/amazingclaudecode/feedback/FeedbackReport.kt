@@ -1,6 +1,7 @@
 package io.github.crmapache.amazingclaudecode.feedback
 
 import io.github.crmapache.amazingclaudecode.claude.SessionJournal
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -93,15 +94,15 @@ internal object FeedbackReport {
      * from the agent may carry several blocks - three tool calls in a row arrive as one entry.
      */
     private fun shapesOf(payload: JsonObject): List<String> {
-        val type = payload.string("type")
+        val type = payload.text("type")
 
         if (type != "agent") return listOf(panelShape(payload, type))
 
         val event = payload["event"] as? JsonObject ?: return listOf("agent event")
-        val kind = event.string("subtype").ifEmpty { event.string("type") }
+        val kind = event.text("subtype").ifEmpty { event.text("type") }
 
-        return when (event.string("type")) {
-            "assistant", "user" -> blockShapes(event).ifEmpty { listOf("${event.string("type")} message") }
+        return when (event.text("type")) {
+            "assistant", "user" -> blockShapes(event).ifEmpty { listOf("${event.text("type")} message") }
             "result" -> listOf(resultShape(event))
             "system" -> listOf(systemShape(event, kind))
             else -> listOf(kind.ifEmpty { "agent event" })
@@ -118,10 +119,10 @@ internal object FeedbackReport {
      */
     private fun panelShape(payload: JsonObject, type: String): String = when (type) {
         "echo" -> "prompt sent" + chars(payload.textLength("text"))
-        "status" -> "status ${payload.string("status")}"
-        "permission" -> "permission asked  ${payload.string("target")}"
-        "permissionResolved" -> "permission ${payload.string("decision")}"
-        "error" -> "error  ${payload.string("message").take(MAX_REASON)}"
+        "status" -> "status ${payload.text("status")}"
+        "permission" -> "permission asked  ${payload.text("target")}"
+        "permissionResolved" -> "permission ${payload.text("decision")}"
+        "error" -> "error  ${payload.text("message").take(MAX_REASON)}"
         "queue" -> "queue  ${(payload["items"] as? JsonArray)?.size ?: 0} waiting"
         "" -> "entry with no type"
         else -> type
@@ -135,7 +136,7 @@ internal object FeedbackReport {
         return content.mapNotNull { element ->
             val block = element as? JsonObject ?: return@mapNotNull null
 
-            when (block.string("type")) {
+            when (block.text("type")) {
                 "tool_use" -> toolShape(block)
                 "tool_result" -> {
                     val failed = block["is_error"]?.jsonPrimitive?.booleanOrNull == true
@@ -158,7 +159,7 @@ internal object FeedbackReport {
      * fail in different ways, and neither reason is the text itself.
      */
     private fun toolShape(block: JsonObject): String {
-        val name = block.string("name").ifEmpty { "tool" }
+        val name = block.text("name").ifEmpty { "tool" }
         val input = block["input"] as? JsonObject
         val bytes = input?.toString()?.toByteArray(StandardCharsets.UTF_8)?.size ?: 0
         val subject = input?.let(::subjectOf).orEmpty()
@@ -172,7 +173,7 @@ internal object FeedbackReport {
      * of is left alone rather than guessed about.
      */
     private fun subjectOf(input: JsonObject): String {
-        val path = PATH_FIELDS.firstNotNullOfOrNull { field -> input.string(field).takeIf { it.isNotEmpty() } }
+        val path = PATH_FIELDS.firstNotNullOfOrNull { field -> input.text(field).takeIf { it.isNotEmpty() } }
         return if (path == null) "" else "  f:" + ShortHash.of(path, 6)
     }
 
@@ -208,7 +209,7 @@ internal object FeedbackReport {
                 if (delay != null) append("  in ").append(seconds(delay))
             }
         }
-        "init" -> "system init  model ${event.string("model").ifEmpty { "?" }}"
+        "init" -> "system init  model ${event.text("model").ifEmpty { "?" }}"
         else -> "system ${kind.ifEmpty { "event" }}"
     }
 
@@ -277,11 +278,7 @@ internal object FeedbackReport {
         else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
-
-    private fun JsonObject.string(field: String): String =
-        (this[field] as? JsonPrimitive)?.contentOrNull.orEmpty()
-
-    private fun JsonObject.textLength(field: String): Int = string(field).length
+    private fun JsonObject.textLength(field: String): Int = text(field).length
 
     /**
      * How much came back from a tool. A result arrives either as a bare string or as a list of blocks,

@@ -1,11 +1,11 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -90,46 +90,42 @@ internal class BackgroundWork {
     fun read(line: String, now: Long = System.currentTimeMillis()) {
         if (!line.contains(SYSTEM) || MARKERS.none { line.contains(it) }) return
         val event = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return
-        if (event.str("type") != "system") return
+        if (event.text("type") != "system") return
 
-        when (event.str("subtype")) {
+        when (event.text("subtype")) {
             "background_tasks_changed" -> {
                 val tasks = (event["tasks"] as? JsonArray ?: return).mapNotNull { it as? JsonObject }
                 levels = true
                 going.clear()
-                going += tasks.filter(::waitedFor).map { it.str("task_id") }
+                going += tasks.filter(::waitedFor).map { it.text("task_id") }
                 commands.clear()
-                commands += tasks.filter(::command).map { it.str("task_id") }
+                commands += tasks.filter(::command).map { it.text("task_id") }
             }
 
             "task_started" -> {
                 // Read whatever the set says: this is the only place that names who started a command.
-                if (command(event) && event.flag("owned_by_subagent")) helpersCommands[event.str("task_id")] = now
+                if (command(event) && event.flag("owned_by_subagent")) helpersCommands[event.text("task_id")] = now
                 if (levels) return
-                if (waitedFor(event)) going += event.str("task_id")
-                if (command(event)) commands += event.str("task_id")
+                if (waitedFor(event)) going += event.text("task_id")
+                if (command(event)) commands += event.text("task_id")
             }
 
             "task_notification" -> {
                 // The end of any task: what marks a helper's command goes with it, set or no set.
-                helpersCommands -= event.str("task_id")
+                helpersCommands -= event.text("task_id")
                 if (levels) return
-                going -= event.str("task_id")
-                commands -= event.str("task_id")
+                going -= event.text("task_id")
+                commands -= event.text("task_id")
             }
         }
     }
 
-    private fun waitedFor(task: JsonObject): Boolean = live(task) && task.str("task_type") in REPORTING
+    private fun waitedFor(task: JsonObject): Boolean = live(task) && task.text("task_type") in REPORTING
 
-    private fun command(task: JsonObject): Boolean = live(task) && task.str("task_type") == COMMAND
+    private fun command(task: JsonObject): Boolean = live(task) && task.text("task_type") == COMMAND
 
     private fun live(task: JsonObject): Boolean =
-        task.str("task_id").isNotEmpty() && !task.flag("ambient") && !task.flag("skip_transcript")
-
-    // Asked the forgiving way: a field of an unexpected shape is a field nobody said, not a throw on the
-    // thread that reads the CLI's output (see HeadAnswer).
-    private fun JsonObject.str(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        task.text("task_id").isNotEmpty() && !task.flag("ambient") && !task.flag("skip_transcript")
 
     private fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull == true
 

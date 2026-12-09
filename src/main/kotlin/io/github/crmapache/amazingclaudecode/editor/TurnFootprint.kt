@@ -1,5 +1,6 @@
 package io.github.crmapache.amazingclaudecode.editor
 
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -7,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
@@ -305,7 +305,5 @@ internal class TurnFootprint(
                 put("files", JsonArray(earlier + found))
             }.toString()
         }
-
-        private fun JsonObject.text(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull ?: ""
     }
 }

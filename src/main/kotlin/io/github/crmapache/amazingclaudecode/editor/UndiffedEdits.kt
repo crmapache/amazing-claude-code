@@ -1,6 +1,7 @@
 package io.github.crmapache.amazingclaudecode.editor
 
 import io.github.crmapache.amazingclaudecode.claude.ClaudeHome
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -442,8 +443,6 @@ internal class UndiffedEdits(
             },
         )
     }
-
-    private fun JsonObject.text(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull ?: ""
 
     companion object {
         private const val RESULT = "tool_use_result"

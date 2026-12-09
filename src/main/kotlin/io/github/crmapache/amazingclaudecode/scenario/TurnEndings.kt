@@ -1,11 +1,10 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
 import io.github.crmapache.amazingclaudecode.claude.AgentStream
+import io.github.crmapache.amazingclaudecode.claude.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -68,10 +67,10 @@ internal class TurnEndings {
     }
 
     private fun gather(event: JsonObject) {
-        if (event.str("type") != "assistant" || !ownMessage(event)) return
+        if (event.text("type") != "assistant" || !ownMessage(event)) return
         val body = event["message"] as? JsonObject ?: return
 
-        val id = body.str("id")
+        val id = body.text("id")
         if (id != message) {
             message = id
             words.setLength(0)
@@ -79,7 +78,7 @@ internal class TurnEndings {
 
         val blocks = body["content"] as? JsonArray ?: return
         for (block in blocks) {
-            val text = (block as? JsonObject)?.takeIf { it.str("type") == "text" }?.str("text").orEmpty()
+            val text = (block as? JsonObject)?.takeIf { it.text("type") == "text" }?.text("text").orEmpty()
             if (text.isBlank()) continue
             if (words.isNotEmpty()) words.append("\n\n")
             words.append(text.trim())
@@ -87,10 +86,10 @@ internal class TurnEndings {
     }
 
     private fun close(event: JsonObject) {
-        if (event.str("type") != "stream_event" || !ownMessage(event)) return
-        val delta = (event["event"] as? JsonObject)?.takeIf { it.str("type") == "message_delta" }
+        if (event.text("type") != "stream_event" || !ownMessage(event)) return
+        val delta = (event["event"] as? JsonObject)?.takeIf { it.text("type") == "message_delta" }
             ?.get("delta") as? JsonObject ?: return
-        if (delta.str("stop_reason") != "end_turn") return
+        if (delta.text("stop_reason") != "end_turn") return
 
         if (words.isNotBlank()) going += words.toString()
         message = ""
@@ -98,7 +97,7 @@ internal class TurnEndings {
     }
 
     private fun finish(line: String) {
-        val said = parse(line)?.str("result").orEmpty().trim()
+        val said = parse(line)?.text("result").orEmpty().trim()
         val endings = going.toMutableList()
         // The last ending is the result itself on every ordinary turn; anything else it says is kept.
         if (said.isNotEmpty() && endings.lastOrNull()?.contains(said) != true) endings += said
@@ -109,13 +108,9 @@ internal class TurnEndings {
         words.setLength(0)
     }
 
-    private fun ownMessage(event: JsonObject): Boolean = event.str("parent_tool_use_id").isEmpty()
+    private fun ownMessage(event: JsonObject): Boolean = event.text("parent_tool_use_id").isEmpty()
 
     private fun parse(line: String): JsonObject? = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull()
-
-    // Asked the forgiving way: a field of an unexpected shape is a field nobody said, not a throw on the
-    // thread that reads the CLI's output (see HeadAnswer).
-    private fun JsonObject.str(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private companion object {
         const val ASSISTANT = "\"type\":\"assistant\""

@@ -7,6 +7,7 @@ import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.crmapache.amazingclaudecode.claude.ClaudeHistory
 import io.github.crmapache.amazingclaudecode.claude.ClaudeRateLimit
 import io.github.crmapache.amazingclaudecode.claude.ModelNames
+import io.github.crmapache.amazingclaudecode.claude.text
 import io.github.crmapache.amazingclaudecode.usage.UsageFeatures
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -156,7 +157,7 @@ internal class StatsCollector(
         val event = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: return
         val conversation = conversations.getOrPut(sessionId) { Conversation() }
 
-        when (event.string("type")) {
+        when (event.text("type")) {
             "assistant" -> noteAssistant(conversation, event)
             "user" -> noteToolResults(conversation, event)
             "result" -> noteResult(sessionId, conversation, event)
@@ -167,20 +168,20 @@ internal class StatsCollector(
 
     private fun noteAssistant(conversation: Conversation, event: JsonObject) {
         val message = event["message"] as? JsonObject ?: return
-        message.string("model").takeIf { ModelNames.isModel(it) }?.let { conversation.lastModel = it }
+        message.text("model").takeIf { ModelNames.isModel(it) }?.let { conversation.lastModel = it }
 
         val blocks = message["content"] as? JsonArray ?: return
         for (element in blocks) {
             val block = element as? JsonObject ?: continue
-            if (block.string("type") != "tool_use") continue
+            if (block.text("type") != "tool_use") continue
             noteToolUse(conversation, block)
         }
     }
 
     private fun noteToolUse(conversation: Conversation, block: JsonObject) {
-        val name = block.string("name")
+        val name = block.text("name")
         if (name.isEmpty()) return
-        val id = block.string("id")
+        val id = block.text("id")
         val input = block["input"] as? JsonObject ?: JsonObject(emptyMap())
 
         update { day ->
@@ -193,7 +194,7 @@ internal class StatsCollector(
         if (name == TODO_TOOL) {
             val todos = input["todos"] as? JsonArray
             val complete = todos != null && todos.isNotEmpty() && todos.all { entry ->
-                (entry as? JsonObject)?.string("status") == "completed"
+                (entry as? JsonObject)?.text("status") == "completed"
             }
             if (complete && !conversation.todoComplete) update { it.todosDone++ }
             conversation.todoComplete = complete
@@ -202,22 +203,22 @@ internal class StatsCollector(
 
         if (id.isEmpty() || name !in EDIT_TOOLS) return
 
-        val path = input.string("file_path").ifEmpty { input.string("notebook_path") }
+        val path = input.text("file_path").ifEmpty { input.text("notebook_path") }
         val call = when (name) {
-            WRITE_TOOL -> ToolCall(name, path, added = EditLines.written(input.string("content")), removed = 0, singleLine = false)
+            WRITE_TOOL -> ToolCall(name, path, added = EditLines.written(input.text("content")), removed = 0, singleLine = false)
             MULTI_EDIT_TOOL -> {
                 var added = 0
                 var removed = 0
                 for (edit in (input["edits"] as? JsonArray).orEmpty()) {
                     val one = edit as? JsonObject ?: continue
-                    val change = EditLines.of(one.string("old_string"), one.string("new_string"))
+                    val change = EditLines.of(one.text("old_string"), one.text("new_string"))
                     added += change.added
                     removed += change.removed
                 }
                 ToolCall(name, path, added, removed, singleLine = false)
             }
             else -> {
-                val change = EditLines.of(input.string("old_string"), input.string("new_string"))
+                val change = EditLines.of(input.text("old_string"), input.text("new_string"))
                 ToolCall(name, path, change.added, change.removed, change.isSingleLine)
             }
         }
@@ -231,9 +232,9 @@ internal class StatsCollector(
 
         for (element in blocks) {
             val block = element as? JsonObject ?: continue
-            if (block.string("type") != "tool_result") continue
+            if (block.text("type") != "tool_result") continue
 
-            val call = synchronized(conversation) { conversation.pending.remove(block.string("tool_use_id")) } ?: continue
+            val call = synchronized(conversation) { conversation.pending.remove(block.text("tool_use_id")) } ?: continue
             val failed = block["is_error"]?.jsonPrimitive?.booleanOrNull == true
             if (failed || !call.isEdit) continue
 
@@ -318,8 +319,8 @@ internal class StatsCollector(
     }
 
     private fun noteSystem(conversation: Conversation, event: JsonObject) {
-        if (event.string("subtype") != "init") return
-        val id = event.string("session_id")
+        if (event.text("subtype") != "init") return
+        val id = event.text("session_id")
         if (id.isEmpty() || id == conversation.conversationId) return
 
         synchronized(conversation) {
@@ -381,11 +382,11 @@ internal class StatsCollector(
      * shell's (see the stat message in protocol.ts).
      */
     fun noteClientEvent(payload: JsonObject) {
-        when (payload.string("kind")) {
+        when (payload.text("kind")) {
             "activity" -> {
                 markMinute()
                 // The minute is the person's wherever they are in the panel; the chat's only if it is one.
-                markConversation(payload.string("sessionId"), clock(), born = false)
+                markConversation(payload.text("sessionId"), clock(), born = false)
             }
             "prompt" -> {
                 val attachments = payload["attachments"]?.jsonPrimitive?.longOrNull?.toInt() ?: 0
@@ -399,14 +400,14 @@ internal class StatsCollector(
             // Which way was taken - a star on GitHub, a review on the plugin's page, or the line about it
             // copied for a friend. The panel names it; an unnamed one is nothing to write down, since what
             // the ladder counts is the different ways rather than the presses.
-            "thanks" -> payload.string("way").takeIf { it.isNotEmpty() }?.let { way ->
+            "thanks" -> payload.text("way").takeIf { it.isNotEmpty() }?.let { way ->
                 update { it.thanksWays.add(way) }
             }
             // A feature only the interface sees used - a screen of the menu opened, a message pinned. Held
             // to the few the panel is allowed to name (see UsageFeatures.isPanelFeature): the rest are
             // counted on this side, where they are seen arriving, and a panel naming them too would count
             // each twice.
-            "feature" -> payload.string("id").takeIf { UsageFeatures.isPanelFeature(it) }?.let { noteFeature(it) }
+            "feature" -> payload.text("id").takeIf { UsageFeatures.isPanelFeature(it) }?.let { noteFeature(it) }
         }
     }
 
@@ -635,8 +636,6 @@ internal class StatsCollector(
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalTime()
         return local.hour * 60 + local.minute
     }
-
-    private fun JsonObject.string(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private fun JsonObject.long(name: String): Long = (this[name] as? JsonPrimitive)?.longOrNull ?: 0L
 
