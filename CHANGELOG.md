@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.73] - 2026-12-11
+
+- Changed: a small internal update with no visible effect. The statistics tab gets everything it shows from the IDE in one message: the days of work, where the tokens went by project, the tokens by the hour and the achievements. New tests now check that message on its own: a figure that is zero is left out, the days of every project are folded into one, a project known only from Claude Code's transcripts is still in the list, and a tier once earned keeps the moment it was reached. The plugin's own code is unchanged. The plugin works exactly as before.
+
 ## [0.13.72] - 2026-12-09
 
 - Changed: a small internal cleanup with no visible effect. Nine places in the plugin read a text field out of Claude Code's output or the panel's messages: the statistics, the list of files a turn changed and the undoing of those changes, the scenario runs and the debug report. Each did it with its own copy of the same code, under three different names; they now share one, which reads a missing or unexpected field as empty, just as every copy did. New tests check that reading on its own. The plugin works exactly as before.
@@ -1212,7 +1216,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...HEAD
+[0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
 [0.13.72]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...0.13.72
 [0.13.71]: https://github.com/crmapache/amazing-claude-code/compare/0.13.70...0.13.71
 [0.13.70]: https://github.com/crmapache/amazing-claude-code/compare/0.13.69...0.13.70
