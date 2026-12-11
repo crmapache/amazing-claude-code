@@ -438,12 +438,12 @@ class SessionFanOutTest : BasePlatformTestCase() {
         )
         hub.closeSession("back-meanwhile", byPerson = true)
 
-        // Opens the tab again the moment its empty feed is handed over, and has it say something.
+        // Opens the tab again as its empty feed is on the way, and has it say something - which reaches the phone
+        // ahead of the empty feed, as it would have while the batch was put together.
         val phone = object : SessionClient {
             override val id = "phone-back-meanwhile"
             val received = CopyOnWriteArrayList<String>()
             override fun deliver(messages: List<String>) {
-                received += messages
                 val emptied = messages.any {
                     it.contains("\"type\":\"restoreFinished\"") && it.contains("\"sessionId\":\"back-meanwhile\"") &&
                         it.contains("\"upTo\":0")
@@ -452,6 +452,7 @@ class SessionFanOutTest : BasePlatformTestCase() {
                     hub.reopenTab(emptySet())
                     status(hub, "back-meanwhile", SessionSnapshot.STATUS_IDLE)
                 }
+                received += messages
             }
         }
         hub.register(phone)
@@ -461,12 +462,15 @@ class SessionFanOutTest : BasePlatformTestCase() {
             hub.detach(phone.id)
         }
 
-        val restores = phone.received.filter {
-            it.contains("\"sessionId\":\"back-meanwhile\"") && it.contains("\"type\":\"restoreFinished\"")
-        }
-        assertEquals(2, restores.size)
-        assertTrue(restores[0].contains("\"upTo\":0"))
-        assertFalse(restores[1].contains("\"upTo\":0"))
+        val mine = phone.received.filter { it.contains("\"sessionId\":\"back-meanwhile\"") }
+        val started = mine.indices.filter { mine[it].contains("\"type\":\"restoreStarted\"") }
+        val finished = mine.indices.filter { mine[it].contains("\"type\":\"restoreFinished\"") }
+        assertEquals(2, started.size)
+        assertEquals(2, finished.size)
+        assertTrue(mine[finished[0]].contains("\"upTo\":0"))
+        // What the tab said before the empty feed came is inside the second restore, behind it.
+        val handedAgain = mine.subList(started[1], finished[1])
+        assertTrue(handedAgain.any { it.contains("\"type\":\"status\"") && it.contains("\"state\":\"idle\"") })
     }
 
     /**
@@ -625,10 +629,12 @@ class SessionFanOutTest : BasePlatformTestCase() {
 
     /**
      * The phone's side of a message the hub did not say: the tab passed SessionCommands' look and closed before the
-     * message went in. Nothing is confirmed, so the phone keeps the words, and the identifier is forgotten - the
-     * copy Retry sends later is taken rather than dropped as one already said.
+     * message went in. Nothing is confirmed, so the phone keeps the words. And the identifier is not left marked as
+     * said: a copy sent later is weighed afresh - refused while the tab is gone, taken once it is back - rather than
+     * dropped as a duplicate. Here the close itself forgets the tab's identifiers (see closeSession); SessionCommands
+     * forgets this one too, for the close that ends before the message is marked.
      */
-    fun testAPhoneMessageNotSaidIsNotConfirmedAndItsCopyIsTaken() {
+    fun testAPhoneMessageNotSaidIsNotConfirmedAndItsIdIsNotKept() {
         val hub = hub()
         hub.openSession("phone-gone-on-the-way", parentId = null, title = "", quote = "")
         status(hub, "phone-gone-on-the-way", SessionSnapshot.STATUS_RUNNING)
@@ -669,6 +675,7 @@ class SessionFanOutTest : BasePlatformTestCase() {
 
         assertFalse(hub.tabs.contains("phone-gone-on-the-way"))
         assertFalse(relay.received.any { it.contains("\"type\":\"promptReceived\"") })
+        // Not marked as arrived: the next copy is a first arrival.
         assertTrue(hub.arrived.first("phone-gone-on-the-way", "sent-once"))
     }
 
