@@ -727,7 +727,20 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
      * the IDE itself and has nothing in between to lose a message on; an older phone sends no identifier
      * and has nothing to wait for.
      */
-    private fun takeOnce(clientId: String, asker: String, sessionId: String, payload: JsonObject, local: Boolean, say: () -> Unit) {
+    private fun takeOnce(clientId: String, asker: String, sessionId: String, payload: JsonObject, local: Boolean, say: () -> Boolean) {
+        // A phone writing into a tab that is gone, from a feed it held from before the close (see
+        // ClaudeSessionHub.phoneMayWrite). Not taken and not confirmed: the phone keeps the message and, past its
+        // patience, shows it as not delivered with Retry and the cross - the words are not lost, and no conversation
+        // is started out of them. Asked here, and answered by the hub itself too: the tab may close on the way in.
+        val notTaken = {
+            thisLogger().info("A phone wrote into $sessionId, which has no tab - not taken")
+            DiagnosticsLog.note(DiagnosticsLog.PHONE, "a message for a closed tab was not taken")
+        }
+        if (!local && !hub.phoneMayWrite(sessionId)) {
+            notTaken()
+            return
+        }
+
         val id = payload["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (local || id.isEmpty()) {
             say()
@@ -741,9 +754,14 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 "a message arrived (${text.length} chars, ${images(payload).size} images)",
             )
             // Not said is not arrived: forgotten again, so the copy the phone sends next is taken.
-            runCatching(say).onFailure { failure ->
+            val said = runCatching(say).getOrElse { failure ->
                 hub.arrived.undo(sessionId, id)
                 throw failure
+            }
+            if (!said) {
+                hub.arrived.undo(sessionId, id)
+                notTaken()
+                return
             }
         } else {
             DiagnosticsLog.note(DiagnosticsLog.PHONE, "a message arrived again and was not said twice")

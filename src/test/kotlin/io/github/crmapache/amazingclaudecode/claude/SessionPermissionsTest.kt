@@ -148,6 +148,38 @@ class SessionPermissionsTest : BasePlatformTestCase() {
         assertEquals(0, hub.permissions.keptCount())
     }
 
+    /**
+     * An answer to a question nobody waits for any more goes as an ordinary message - into the tab it was written
+     * in, and only if that tab is there. A phone away while its tab was answered and closed came back still showing
+     * the question, and its answer opened a new tab under the old name: a conversation that started with
+     * "question / answer" and knew nothing of either.
+     */
+    fun testAnAnswerToAQuestionOfAClosedTabOpensNothing() {
+        val hub = hub()
+
+        hub.permissions.answerAsk("gone-ask", "toolu-gone", JsonObject(emptyMap()), fallbackText = "Which fruit?\nApple")
+
+        assertFalse(hub.tabs.contains("gone-ask"))
+        assertEquals(0L, hub.lastSeq("gone-ask"))
+
+        // Nor for a conversation the phone started itself, which a message of its own may still open (see
+        // ClaudeSessionHub.phoneMayWrite): an answer to a card is never the message that opens a tab.
+        hub.permissions.answerAsk("phone-gone-ask", "toolu-phone-gone", JsonObject(emptyMap()), fallbackText = "Which fruit?\nApple")
+
+        assertFalse(hub.tabs.contains("phone-gone-ask"))
+        assertEquals(0L, hub.lastSeq("phone-gone-ask"))
+    }
+
+    /** And a remark about a plan of such a tab - the same leftover card, the same fallback. */
+    fun testARemarkOnAPlanOfAClosedTabOpensNothing() {
+        val hub = hub()
+
+        hub.permissions.decidePlan("gone-plan", "plan-gone", "keepPlanning", message = "smaller steps", local = false)
+
+        assertFalse(hub.tabs.contains("gone-plan"))
+        assertEquals(0L, hub.lastSeq("gone-plan"))
+    }
+
     /** And a question that has been asked is a conversation waiting for you - that is what a list shows. */
     fun testAnAskedQuestionIsVisibleInTheSnapshot() {
         val hub = hub()
