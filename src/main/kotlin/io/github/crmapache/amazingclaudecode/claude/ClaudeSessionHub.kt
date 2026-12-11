@@ -634,8 +634,12 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // The registry's tabs, plus any conversation that has a journal without being in it. The second
         // part should never happen - a tab is opened before anything is said in it - but a feed that
         // exists and is silently not handed over is the worst way for that to go wrong.
-        val known = tabs.tabs().map { it.id }
-        val present = known + journals.keys.filterNot { it in known }
+        //
+        // A tab being closed is neither (see closingTabs): it is still on the strip and may still have a journal, and
+        // handed over now its feed - a card on it included - would outlive the close on a phone nobody tells of it
+        // afterwards, while a journal asked for here would outlive the tab itself. It is gone, below.
+        val known = tabs.tabs().map { it.id }.filterNot { it in closingTabs }
+        val present = known + journals.keys.filterNot { it in known || it in closingTabs }
         for (sessionId in present) {
             if (!catchUp.wants(sessionId)) continue
 
@@ -715,7 +719,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // reached the client ahead of the empty restore and been wiped by it. Asked once more after the batch
         // went: whatever it says from now on comes behind the empty feed, and what it said before is handed
         // over whole.
-        val returned = gone.filter { tabs.contains(it) || journals.containsKey(it) }
+        val returned = gone.filter { it !in closingTabs && (tabs.contains(it) || journals.containsKey(it)) }
         if (returned.isNotEmpty()) {
             attach(clientId, catchUp = catchUp.copy(sessions = returned.toSet()))
             return
@@ -2188,6 +2192,14 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // is queued goes after this turn, as anything queued does.
         if (!auto && queued.release(sessionId)) sendQueue(sessionId, queued.of(sessionId))
 
+        // Asked once more, and for a tab still on the strip too: letting the held queue go above has told every client,
+        // one of them may have closed the tab since, and a close under way leaves it on the strip until its very end
+        // (see closingTabs). Before the message is counted: one that is not said is no message of anybody's.
+        if (!mayOpenFor(sessionId, remote, intoOpenTab)) {
+            thisLogger().info("A message arrived for $sessionId, whose tab was closed meanwhile - not said")
+            return false
+        }
+
         if (!auto) stats.notePrompt(sessionId, text, images = images.size, remote = remote)
 
         // A message into a conversation nobody opened a tab for.
@@ -2196,13 +2208,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // is doing a lot of work there: two clients, two connections, and the request that opens the tab
         // can be lost while the one that writes into it arrives. What that used to leave was the worst
         // of both: a live process answering into a conversation no list mentions, so neither the panel
-        // nor a phone could reach it. The tab is opened here instead - when it may be (see mayOpenFor), asked once more
-        // here: letting the held queue go above has told every client, and one of them may have closed the tab since.
+        // nor a phone could reach it. The tab is opened here instead - when it may be (see mayOpenFor).
         if (tabs.tabs().none { it.id == sessionId }) {
-            if (!mayOpenFor(sessionId, remote, intoOpenTab)) {
-                thisLogger().info("A message arrived for $sessionId, whose tab was closed meanwhile - not said")
-                return false
-            }
             thisLogger().info("A message arrived for $sessionId, which has no tab - opening one")
             openSession(id = sessionId, parentId = null, title = "", quote = "")
         }

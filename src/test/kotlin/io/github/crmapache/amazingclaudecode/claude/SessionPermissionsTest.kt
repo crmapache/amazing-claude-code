@@ -161,6 +161,13 @@ class SessionPermissionsTest : BasePlatformTestCase() {
 
         assertFalse(hub.tabs.contains("gone-ask"))
         assertEquals(0L, hub.lastSeq("gone-ask"))
+
+        // Nor for a conversation the phone started itself, which a message of its own may still open (see
+        // ClaudeSessionHub.phoneMayWrite): an answer to a card is never the message that opens a tab.
+        hub.permissions.answerAsk("phone-gone-ask", "toolu-phone-gone", JsonObject(emptyMap()), fallbackText = "Which fruit?\nApple")
+
+        assertFalse(hub.tabs.contains("phone-gone-ask"))
+        assertEquals(0L, hub.lastSeq("phone-gone-ask"))
     }
 
     /** And a remark about a plan of such a tab - the same leftover card, the same fallback. */

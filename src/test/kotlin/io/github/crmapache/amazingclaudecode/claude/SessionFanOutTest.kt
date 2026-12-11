@@ -421,6 +421,55 @@ class SessionFanOutTest : BasePlatformTestCase() {
     }
 
     /**
+     * The tab came back while the empty restore was on its way - opened again at the desk - and said something in
+     * that moment. What it said reached the phone ahead of the empty feed and was wiped by it; the phone is handed
+     * the tab once more, whole, behind the empty feed.
+     */
+    fun testATabBackWhileItsEmptyFeedWasHandedOverIsHandedOverAgain() {
+        val hub = hub()
+        hub.openSession("back-meanwhile", parentId = null, title = "", quote = "")
+        repeat(3) { status(hub, "back-meanwhile", SessionSnapshot.STATUS_RUNNING) }
+        val away = hub.lastSeq("back-meanwhile")
+        hub.saveDraft(
+            "back-meanwhile",
+            buildJsonObject {
+                put("tokens", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("kind", "text"); put("value", "words") }) })
+            },
+        )
+        hub.closeSession("back-meanwhile", byPerson = true)
+
+        // Opens the tab again the moment its empty feed is handed over, and has it say something.
+        val phone = object : SessionClient {
+            override val id = "phone-back-meanwhile"
+            val received = CopyOnWriteArrayList<String>()
+            override fun deliver(messages: List<String>) {
+                received += messages
+                val emptied = messages.any {
+                    it.contains("\"type\":\"restoreFinished\"") && it.contains("\"sessionId\":\"back-meanwhile\"") &&
+                        it.contains("\"upTo\":0")
+                }
+                if (emptied && !hub.tabs.contains("back-meanwhile")) {
+                    hub.reopenTab(emptySet())
+                    status(hub, "back-meanwhile", SessionSnapshot.STATUS_IDLE)
+                }
+            }
+        }
+        hub.register(phone)
+        try {
+            hub.attach(phone.id, since = mapOf("back-meanwhile" to away), catchUp = ClaudeSessionHub.CatchUp.tailOf("back-meanwhile"))
+        } finally {
+            hub.detach(phone.id)
+        }
+
+        val restores = phone.received.filter {
+            it.contains("\"sessionId\":\"back-meanwhile\"") && it.contains("\"type\":\"restoreFinished\"")
+        }
+        assertEquals(2, restores.size)
+        assertTrue(restores[0].contains("\"upTo\":0"))
+        assertFalse(restores[1].contains("\"upTo\":0"))
+    }
+
+    /**
      * The same phone, writing into that closed tab before the empty feed reached it - or after, into the empty chat.
      * The message used to open a new tab under the old name: a conversation with nothing of the closed one in it.
      * Now it is not taken and not confirmed, so the phone shows it as not delivered and keeps the words.
@@ -477,6 +526,20 @@ class SessionFanOutTest : BasePlatformTestCase() {
         hub.openSession("phone-closed-silent", parentId = null, title = "", quote = "")
         hub.closeSession("phone-closed-silent", byPerson = true)
         assertFalse(hub.phoneMayWrite("phone-closed-silent"))
+
+        // Opened again it is written into as any open tab, and closed once more it is closed again.
+        hub.openSession("phone-back", parentId = null, title = "", quote = "")
+        hub.saveDraft(
+            "phone-back",
+            buildJsonObject {
+                put("tokens", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("kind", "text"); put("value", "words") }) })
+            },
+        )
+        hub.closeSession("phone-back", byPerson = true)
+        assertEquals("phone-back", (hub.reopenTab(emptySet()) as ClaudeSessionHub.Reopened.Chat).sessionId)
+        assertTrue(hub.phoneMayWrite("phone-back"))
+        hub.closeSession("phone-back", byPerson = true)
+        assertFalse(hub.phoneMayWrite("phone-back"))
     }
 
     /**
@@ -518,7 +581,11 @@ class SessionFanOutTest : BasePlatformTestCase() {
             }
         }
         hub.register(closer)
-        status(hub, "closed-while-queued", SessionSnapshot.STATUS_IDLE)
+        try {
+            status(hub, "closed-while-queued", SessionSnapshot.STATUS_IDLE)
+        } finally {
+            hub.detach(closer.id)
+        }
 
         assertFalse(hub.tabs.contains("closed-while-queued"))
     }
@@ -548,9 +615,61 @@ class SessionFanOutTest : BasePlatformTestCase() {
             }
         }
         hub.register(closer)
-
-        assertFalse(hub.prompt("closed-on-release", "Which fruit?\nApple", intoOpenTab = true))
+        try {
+            assertFalse(hub.prompt("closed-on-release", "Which fruit?\nApple", intoOpenTab = true))
+        } finally {
+            hub.detach(closer.id)
+        }
         assertFalse(hub.tabs.contains("closed-on-release"))
+    }
+
+    /**
+     * The phone's side of a message the hub did not say: the tab passed SessionCommands' look and closed before the
+     * message went in. Nothing is confirmed, so the phone keeps the words, and the identifier is forgotten - the
+     * copy Retry sends later is taken rather than dropped as one already said.
+     */
+    fun testAPhoneMessageNotSaidIsNotConfirmedAndItsCopyIsTaken() {
+        val hub = hub()
+        hub.openSession("phone-gone-on-the-way", parentId = null, title = "", quote = "")
+        status(hub, "phone-gone-on-the-way", SessionSnapshot.STATUS_RUNNING)
+        assertTrue(hub.queuePrompt("phone-gone-on-the-way", "queued-before-close", "and then the invoices"))
+        hub.closeSession("phone-gone-on-the-way", byPerson = true)
+        assertEquals("phone-gone-on-the-way", (hub.reopenTab(emptySet()) as ClaudeSessionHub.Reopened.Chat).sessionId)
+
+        // Writes as a phone, and closes the tab when the held queue it reopened with is let go by the message.
+        val relay = object : SessionClient {
+            override val id = "relay-gone-on-the-way"
+            val received = CopyOnWriteArrayList<String>()
+            override fun deliver(messages: List<String>) {
+                received += messages
+                val letGo = messages.any {
+                    it.contains("\"type\":\"queue\"") && it.contains("\"sessionId\":\"phone-gone-on-the-way\"") &&
+                        !it.contains("\"held\":true")
+                }
+                if (letGo && hub.tabs.contains("phone-gone-on-the-way")) {
+                    hub.closeSession("phone-gone-on-the-way")
+                }
+            }
+        }
+        hub.register(relay)
+        try {
+            hub.commands.handle(
+                relay.id,
+                buildJsonObject {
+                    put("type", "prompt")
+                    put("sessionId", "phone-gone-on-the-way")
+                    put("text", "words from the sofa")
+                    put("id", "sent-once")
+                },
+                asker = "phone-gone-on-the-way",
+            )
+        } finally {
+            hub.detach(relay.id)
+        }
+
+        assertFalse(hub.tabs.contains("phone-gone-on-the-way"))
+        assertFalse(relay.received.any { it.contains("\"type\":\"promptReceived\"") })
+        assertTrue(hub.arrived.first("phone-gone-on-the-way", "sent-once"))
     }
 
     /**
