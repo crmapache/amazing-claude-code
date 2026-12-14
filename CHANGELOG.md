@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.74] - 2026-12-14
+
+- Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on. That release closes published security advisories about ways a malicious client could make a relay run out of memory or crash. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
+
 ## [0.13.73] - 2026-12-11
 
 - Changed: a small internal update with no visible effect. The statistics tab gets everything it shows from the IDE in one message: the days of work, where the tokens went by project, the tokens by the hour and the achievements. New tests now check that message on its own: a figure that is zero is left out, the days of every project are folded into one, a project known only from Claude Code's transcripts is still in the list, and a tier once earned keeps the moment it was reached. The plugin's own code is unchanged. The plugin works exactly as before.
@@ -1216,7 +1220,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...HEAD
+[0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
 [0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
 [0.13.72]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...0.13.72
 [0.13.71]: https://github.com/crmapache/amazing-claude-code/compare/0.13.70...0.13.71
