@@ -1064,7 +1064,8 @@ export const relabelChips = (root: HTMLElement, base: number): boolean => {
     const next: Chip = { ...chip, value }
     chipByNode.set(node, next)
 
-    const label = Array.from(node.childNodes).find((child) => child.nodeType === Node.TEXT_NODE)
+    // The caption lives in the chip's shadow root rather than among its children (see renderChipNode).
+    const label = Array.from(node.shadowRoot?.childNodes ?? []).find((child) => child.nodeType === Node.TEXT_NODE)
     if (label) label.textContent = chipLabel(next)
     changed = true
   }
@@ -1076,6 +1077,18 @@ export const relabelChips = (root: HTMLElement, base: number): boolean => {
  * Builds an attachment chip as an ordinary DOM node rather than JSX: React cannot peacefully share the
  * contents of a contentEditable with a browser that edits the DOM itself on every typed character - these
  * nodes React must never see.
+ *
+ * The caption and the buttons live in the chip's shadow root, not among its children. contentEditable=false
+ * does not keep Chromium's caret out of a chip: Home on a line that starts with one put the caret on the
+ * caption's first letter, where it vanished and the next keys typed nothing, and Shift+Home ended the
+ * selection inside the chip the same way. Nor did the arrows fare better: the caret they leave in front of
+ * a chip that opens a line after a typed break (placeCaretBeside) took the next letter to the end of the
+ * line above. With nothing in the field's own tree to stand in, the chip is one indivisible thing to the
+ * browser's line navigation, and all of that works natively - wrapped lines included. A wrapper around the
+ * contents, a <slot>, another display or user-select were each tried and each left one of those cases
+ * broken. Everything that reads the field goes by chipByNode and never by the chip's text, so the host
+ * stays exactly what it was; only the caption is looked up in the shadow root (see relabelChips), and the
+ * buttons are styled through ::part (see .token in composer.module.css).
  */
 const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void): HTMLElement => {
   const node = document.createElement('span')
@@ -1090,10 +1103,11 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
   // hover at all, which is exactly what is wanted.
   if (!preview) node.title = chipTitle(chip)
   Object.assign(node.style, CHIP_STYLE[chip.kind])
+  const inside = node.attachShadow({ mode: 'open' })
 
   // There is deliberately no attachment type icon here: it added nothing to the caption while taking up
   // room at the chip's start. The type is visible from the colour and from the caption itself.
-  node.appendChild(document.createTextNode(chipLabel(chip)))
+  inside.appendChild(document.createTextNode(chipLabel(chip)))
 
   /**
    * Only on a collapsed paste: it is the one chip with nothing behind it but text - which means there is
@@ -1105,7 +1119,7 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
   if (onExpand) {
     const expand = document.createElement('button')
     expand.type = 'button'
-    expand.className = s.tokenExpand ?? ''
+    expand.part.add('expand')
     expand.innerHTML =
       '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1115,18 +1129,18 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
       event.stopPropagation()
       onExpand()
     })
-    node.appendChild(expand)
+    inside.appendChild(expand)
   }
 
   const remove = document.createElement('button')
   remove.type = 'button'
-  remove.className = s.tokenRemove ?? ''
+  remove.part.add('remove')
   remove.textContent = '×'
   remove.addEventListener('click', (event) => {
     event.stopPropagation()
     onRemove()
   })
-  node.appendChild(remove)
+  inside.appendChild(remove)
 
   chipByNode.set(node, chip)
   return node
