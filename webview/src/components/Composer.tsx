@@ -78,6 +78,7 @@ import {
   removeChip,
   scrollCaretIntoView,
   splitTokens,
+  stepWordOverChip,
   takeKeyboard,
   wrappedLineCount,
 } from './composerDom'
@@ -1601,6 +1602,17 @@ export const Composer = ({
 
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
       clearChipSelection()
+
+      // Ctrl (Option on a Mac) with a side arrow steps by a word - and the browser stands still in front of
+      // a chip and behind it (see stepWordOverChip). Shift alone, and Cmd (the line's edge), go on by themselves.
+      const sideArrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      if (sideArrow && (event.ctrlKey || event.altKey) && !event.metaKey) {
+        const direction = event.key === 'ArrowRight' ? 'forward' : 'backward'
+        if (stepWordOverChip(root, direction, event.shiftKey)) {
+          event.preventDefault()
+          return true
+        }
+      }
       return false
     }
 

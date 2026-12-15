@@ -432,34 +432,65 @@ const chipNodeOf = (node: Node | null | undefined): HTMLElement | null =>
   node instanceof HTMLElement && chipByNode.has(node) ? node : null
 
 /**
- * The chip the caret will run into on the arrow's next step - or nothing, when what lies on that side is
- * an ordinary character.
+ * The chip standing on this side of a place in the field - or nothing, when what lies on that side is an
+ * ordinary character.
  *
  * We check the edge specifically: in the middle of a word what lies to the left of the caret is a letter
  * rather than an attachment, and there is nothing there to stop the movement for.
  */
-export const chipBesideCaret = (root: HTMLElement, direction: 'backward' | 'forward'): HTMLElement | null => {
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null
+const chipBeside = (
+  root: HTMLElement,
+  container: Node | null,
+  offset: number,
+  direction: 'backward' | 'forward',
+): HTMLElement | null => {
+  if (!container || !root.contains(container)) return null
 
-  const range = selection.getRangeAt(0)
-  const { startContainer, startOffset } = range
-  if (!root.contains(startContainer)) return null
-
-  if (startContainer.nodeType === Node.TEXT_NODE) {
-    const length = (startContainer.textContent ?? '').length
-    if (direction === 'backward' ? startOffset > 0 : startOffset < length) return null
-    return chipNodeOf(direction === 'backward' ? startContainer.previousSibling : startContainer.nextSibling)
+  if (container.nodeType === Node.TEXT_NODE) {
+    const length = (container.textContent ?? '').length
+    if (direction === 'backward' ? offset > 0 : offset < length) return null
+    return chipNodeOf(direction === 'backward' ? container.previousSibling : container.nextSibling)
   }
 
   // The caret stands right between the field's children: the offset is a child's number rather than a
   // character's.
-  if (startContainer === root) {
+  if (container === root) {
     const children = Array.from(root.childNodes)
-    return chipNodeOf(children[direction === 'backward' ? startOffset - 1 : startOffset])
+    return chipNodeOf(children[direction === 'backward' ? offset - 1 : offset])
   }
 
   return null
+}
+
+/** The chip the caret will run into on the arrow's next step - see chipBeside. */
+export const chipBesideCaret = (root: HTMLElement, direction: 'backward' | 'forward'): HTMLElement | null => {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null
+
+  const { startContainer, startOffset } = selection.getRangeAt(0)
+  return chipBeside(root, startContainer, startOffset, direction)
+}
+
+/**
+ * A step by a word over the chip the caret - or, with `extend`, the moving end of the selection - stands
+ * beside. Returns whether there was such a chip to step over.
+ *
+ * The browser cannot do it: with nothing of the chip's own in the field's tree (see renderChipNode) the
+ * start of the previous word is the very place the caret already is, and Ctrl+Left stands still in front
+ * of a chip for good, Ctrl+Right behind it. So the step is made by hand - over the chip as a whole, to its
+ * far side - and the browser keeps every step that has no chip beside it.
+ */
+export const stepWordOverChip = (root: HTMLElement, direction: 'backward' | 'forward', extend: boolean): boolean => {
+  const selection = window.getSelection()
+  if (!selection) return false
+
+  const chip = chipBeside(root, selection.focusNode, selection.focusOffset, direction)
+  if (!chip) return false
+
+  const index = Array.from(root.childNodes).indexOf(chip) + (direction === 'forward' ? 1 : 0)
+  if (extend) selection.extend(root, index)
+  else selection.collapse(root, index)
+  return true
 }
 
 /**

@@ -398,6 +398,71 @@ await page.keyboard.type('X', { delay: 0 })
 await sleep(200)
 check('the arrows pass a chip after a typed break and type in front of it', await shape(), 'first\nX[chip] abc')
 
+// A step by a word over a chip: the browser stood still in front of it and behind it (see stepWordOverChip).
+// The word key is Option on a Mac and Ctrl elsewhere.
+const WORD = process.platform === 'darwin' ? 'Alt' : 'Control'
+const wordSteps = async (key, count) => {
+  for (let step = 0; step < count; step++) await page.keyboard.press(`${WORD}+${key}`)
+  await sleep(100)
+}
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+// Back over "ccc", then up to the chip's far edge, then over it: three steps.
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip', await shape(), 'aaa X[chip] ccc')
+await wordSteps('ArrowRight', 1)
+await page.keyboard.type('Y', { delay: 0 })
+await sleep(150)
+check('ctrl+right steps over it again', await shape(), 'aaa X[chip]Y ccc')
+
+await clear()
+await page.click(FIELD)
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip that starts the field', await shape(), 'X[chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa', { delay: 5 })
+await page.keyboard.press('Shift+Enter')
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip a typed break precedes', await shape(), 'aaa\nX[chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await fileChip()
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 7)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left walks back over two chips in a row', await shape(), 'X[chip] [chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+shift+left takes the chip into the selection', await shape(), 'aaa X')
+
 /** A picture pasted at the caret, as a screenshot comes off the clipboard. */
 const pastePicture = () =>
   page.evaluate(async () => {
