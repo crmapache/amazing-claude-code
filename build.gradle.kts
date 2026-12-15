@@ -60,6 +60,12 @@ dependencies {
         // ours: they are among the modules behind com.intellij.modules.vcs.
         bundledModule("intellij.platform.vcs.impl")
         bundledModule("intellij.platform.vcs.impl.shared")
+        // The recent commits of a Git repository, asked of the IDE's own Git (and the distributed
+        // version control module that Git's repository classes are built on). Only a build-time need: at run time the
+        // plugin is an optional dependency (see plugin.xml).
+        bundledPlugin("Git4Idea")
+        bundledModule("intellij.platform.vcs.dvcs")
+        bundledModule("intellij.platform.vcs.dvcs.impl")
         testFramework(TestFrameworkType.Platform)
     }
 }

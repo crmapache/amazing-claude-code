@@ -30,8 +30,19 @@
          than a path - there is nothing to parse it with without that module's classes (see
          WebviewFileDrop). The module is built into every JetBrains IDE. -->
     <depends>com.intellij.modules.vcs</depends>
+    <!-- Optional on purpose: the recent commits that teach a generated commit message the repository's own
+         style come from Git, but Git can be switched off, and then the message is written without them
+         rather than the plugin refusing to load. Everything that names a Git class is behind the extension
+         point below and registered only here (see CommitHistory). -->
+    <depends optional="true" config-file="acc-git.xml">Git4Idea</depends>
 
     <resource-bundle>messages.AccBundle</resource-bundle>
+
+    <extensionPoints>
+        <extensionPoint name="commitHistory"
+                        interface="io.github.crmapache.amazingclaudecode.commit.CommitHistory"
+                        dynamic="true"/>
+    </extensionPoints>
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- Where the panel says something to the IDE rather than to the person in front of it: a picture

@@ -1,0 +1,6 @@
+<!-- Loaded only when the Git plugin is present (see the optional dependency in plugin.xml). -->
+<idea-plugin>
+    <extensions defaultExtensionNs="io.github.crmapache.amazingclaudecode">
+        <commitHistory implementation="io.github.crmapache.amazingclaudecode.commit.GitCommitHistory"/>
+    </extensions>
+</idea-plugin>
