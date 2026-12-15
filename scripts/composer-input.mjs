@@ -388,6 +388,27 @@ check('shift+home after a typed break stops at the break', typed.shape, 'first\n
 typed = await homeThenType(afterWrap, 'Shift+Home')
 check('shift+home on a wrapped line stops at the wrap', typed.shape, `${typed.before}X`)
 
+/** Elements in the field that are neither a chip nor a line break: what Chromium wrapped typed text in. */
+const strays = () =>
+  page.$eval(`${FIELD} > *`, (nodes) => nodes.filter((node) => node.getAttribute('contenteditable') !== 'false' && node.tagName !== 'BR').length)
+
+/** The text of the last message the panel sent - the field read the way the agent will get it. */
+const lastSent = () =>
+  page.evaluate(() => {
+    const prompt = window.__outgoing.filter((payload) => payload.includes('"prompt"')).at(-1)
+    return prompt ? JSON.parse(prompt).text : null
+  })
+
+// Typing over a selection that begins beside a chip: Chromium carries the chip's look over to the letter in
+// elements of its own, and those read as a line of their own (see unwrapStrays).
+typed = await homeThenType(afterBreak, 'Shift+Home')
+check('what is typed over a selection leaves no wrapper in the field', await strays(), 0)
+await forgetOutgoing()
+await page.keyboard.press('Enter')
+await sleep(400)
+check('and the message goes out without a stray line break', await lastSent(), 'first
+X')
+
 // The arrows' own way in front of a chip (see handleChipKey): one press lights the chip up, the next puts
 // the caret before it. After a typed break that caret used to take the next letter to the line above.
 await clear()

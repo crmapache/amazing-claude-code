@@ -80,6 +80,7 @@ import {
   splitTokens,
   stepWordOverChip,
   takeKeyboard,
+  unwrapStrays,
   wrappedLineCount,
 } from './composerDom'
 import { savePastedFile, savePastedFiles } from '../pasted'
@@ -1112,6 +1113,9 @@ export const Composer = ({
    * method.
    */
   const applyEdit = (root: HTMLElement, composing: boolean) => {
+    // Before the reading: what Chromium wrapped in elements of its own would be read as lines of their own.
+    if (!composing) unwrapStrays(root)
+
     const next = readTokens(root)
 
     if (!composing) {

@@ -234,6 +234,55 @@ export const dropEmptyText = (root: HTMLElement): void => {
   }
 }
 
+/** The elements Chromium wraps typed text in when it carries a style along - see unwrapStrays. */
+const STRAY_TAGS = new Set(['FONT', 'SPAN'])
+
+/**
+ * Puts back as plain text what Chromium wrapped in <font> and <span> elements of its own.
+ *
+ * Typing over a selection that begins beside a chip (Shift+Home on a line the chip opens, then a letter)
+ * makes Chromium carry the chip's look over to the new text: the letter comes out in the chip's colour, size
+ * and tinted backing, inside a <font><span style> pair. That is not only paint. The field is read by what
+ * stands in it, and an element that is not a chip reads as a block of its own - a line break in front of its
+ * text when anything stands before it (see blockText) - so the message went out with a blank line in it.
+ *
+ * Only these two inline wrappers, and only with nothing but text inside: a block the browser split the
+ * field into (see blockText) is meant to be read as one, and a wrapper that holds a chip is not ours to
+ * flatten. A caret or a selection end inside a wrapper moves to the same place in the text that replaces it.
+ */
+export const unwrapStrays = (root: HTMLElement): void => {
+  for (const node of Array.from(root.children)) {
+    if (!(node instanceof HTMLElement) || chipByNode.has(node) || !STRAY_TAGS.has(node.tagName)) continue
+    if (Array.from(node.querySelectorAll('*')).some((inner) => !STRAY_TAGS.has(inner.tagName))) continue
+
+    const selection = window.getSelection()
+    const ends = selection
+      ? [
+          { node: selection.anchorNode, offset: selection.anchorOffset },
+          { node: selection.focusNode, offset: selection.focusOffset },
+        ]
+      : []
+    // How many characters of the wrapper lie before each end of the selection - or nothing, when it is
+    // outside the wrapper and stays as it is.
+    const inside = ends.map(({ node: at, offset }) => {
+      if (!at || !node.contains(at)) return null
+      const range = document.createRange()
+      range.setStart(node, 0)
+      range.setEnd(at, offset)
+      return range.toString().length
+    })
+
+    const text = document.createTextNode(node.textContent ?? '')
+    node.replaceWith(text)
+    if (!selection || inside.every((length) => length === null)) continue
+
+    const [anchor, focus] = ends.map(({ node: at, offset }, index) =>
+      inside[index] === null ? { node: at, offset } : { node: text, offset: inside[index] ?? 0 },
+    )
+    if (anchor?.node && focus?.node) selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset)
+  }
+}
+
 /** An empty range at the very end of the contents - the fallback when there is no caret. */
 const endRange = (root: HTMLElement): Range => {
   const range = document.createRange()
