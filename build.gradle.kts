@@ -54,6 +54,12 @@ dependencies {
         bundledPlugin("com.intellij.modules.jcef")
         // Signing in to Claude Code is interactive, so it goes through the built-in terminal.
         bundledPlugin("org.jetbrains.plugins.terminal")
+        // The commit window's partly ticked files and the platform's own patch writer live in the
+        // version control module's implementation half (and the ranges of those files in its shared
+        // half), which are not on the compile classpath by themselves. At run time they are already
+        // ours: they are among the modules behind com.intellij.modules.vcs.
+        bundledModule("intellij.platform.vcs.impl")
+        bundledModule("intellij.platform.vcs.impl.shared")
         testFramework(TestFrameworkType.Platform)
     }
 }
