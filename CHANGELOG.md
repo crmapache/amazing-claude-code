@@ -9,6 +9,8 @@ commits.
 
 ## [Unreleased]
 
+- Added: a button on the commit message field writes the message for you. It reads the changes ticked in the Commit window - a file with only some of its lines ticked, and what is staged, included - and the last ten commit messages of the repository, and asks Claude Code, in a run of its own that touches none of your conversations, for a message worded the way that repository words its commits: its language, its prefixes, how much its commits say. With no history it writes a short English one. A message already in the field is replaced and Ctrl+Z brings it back; press the button again while it writes to stop it. Nothing is committed, and a failure leaves the field as it was. Give it a key in Settings | Keymap ("Amazing Claude Code GUI: Generate Commit Message"). Needs the project to be trusted.
+
 ## [0.13.74] - 2026-12-14
 
 - Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on. That release closes published security advisories about ways a malicious client could make a relay run out of memory or crash. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.

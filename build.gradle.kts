@@ -167,6 +167,8 @@ intellijPlatform {
               your next message, costing no turn and no permission prompt.</li>
               <li><b>Improve prompt</b> - the sparkle rewrites your draft in a run of its own, costing
               your conversation no context, and one button puts your words back.</li>
+              <li><b>Commit messages</b> - a button on the commit message field writes one from the
+              ticked changes, after the way the repository's last commits are worded.</li>
               <li><b>Voice input</b> with a Deepgram key of your own: hold a hotkey, even from the
               editor.</li>
               <li><b>Sound alerts</b> for the seven moments worth one, and only when you are not
