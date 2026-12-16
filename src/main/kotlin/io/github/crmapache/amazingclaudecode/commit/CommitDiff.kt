@@ -14,9 +14,12 @@ import com.intellij.openapi.vcs.changes.Change
 import com.intellij.openapi.vcs.changes.ChangeListChange
 import com.intellij.openapi.vcs.changes.ChangeListManager
 import com.intellij.openapi.vcs.changes.ContentRevision
+import com.intellij.openapi.vcs.changes.CurrentContentRevision
 import com.intellij.openapi.vcs.ex.PartialLocalLineStatusTracker
 import com.intellij.openapi.vcs.impl.PartialChangesUtil
 import io.github.crmapache.amazingclaudecode.commit.UnifiedHunks.Replacement
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * What the Commit window has ticked, as the diff a message is written from.
@@ -110,7 +113,9 @@ internal object CommitDiff {
 
         if (isBinary(before) || isBinary(after)) return bare("binary, content not shown", binary = true)
 
-        val partial = partial(project, change)
+        // A link on disk is committed as the path it points to, and that path is all that is sent.
+        val link = (after as? CurrentContentRevision)?.let { linkTarget(it.file) }
+        val partial = if (link == null) partial(project, change) else null
         val oldLines: List<String>
         val replacements: List<Replacement>
 
@@ -118,8 +123,12 @@ internal object CommitDiff {
             oldLines = partial.first
             replacements = partial.second
         } else {
+            // A revision that exists but cannot be read is not an empty file: taken as one, it would turn
+            // into a diff that adds or deletes the whole of it.
             val (oldText, newText) = try {
-                before?.content.orEmpty() to after?.content.orEmpty()
+                val old = if (before == null) "" else before.content ?: return bare("content unavailable")
+                val new = link ?: if (after == null) "" else after.content ?: return bare("content unavailable")
+                old to new
             } catch (e: VcsException) {
                 return bare("content unavailable")
             }
@@ -132,6 +141,7 @@ internal object CommitDiff {
 
         val body = UnifiedHunks.write(oldLines, replacements)
         val note = when {
+            link != null -> "symbolic link"
             body.isNotEmpty() -> null
             renamedFrom != null -> "text unchanged"
             else -> "no change to the text"
@@ -164,12 +174,19 @@ internal object CommitDiff {
         val tracker = ReadAction.computeBlocking<PartialLocalLineStatusTracker?, RuntimeException> {
             PartialChangesUtil.getPartialTracker(project, change)
         } ?: return null
+
+        // A tracker that is not ready cannot say which lines are ticked, and the whole file in its place
+        // would send the lines the person left out. Better no message than those.
+        fun notReady() = IllegalStateException(
+            "The ticked lines of ${change.virtualFile?.name ?: "a file"} are not ready yet - try again in a moment.",
+        )
+        if (!tracker.isOperational()) throw notReady()
         if (!tracker.hasPartialChangesToCommit()) return null
 
         val list = (change as? ChangeListChange)?.changeListId
             ?: ChangeListManager.getInstance(project).getChangeList(change)?.id
-            ?: return null
-        val content = tracker.getPartialCommitContent(listOf(list), true) ?: return null
+            ?: throw notReady()
+        val content = tracker.getPartialCommitContent(listOf(list), true) ?: throw notReady()
 
         val oldLines = UnifiedHunks.lines(content.vcsContent.toString())
         val newLines = UnifiedHunks.lines(content.currentContent.toString())
@@ -214,25 +231,42 @@ internal object CommitDiff {
 
     private fun describeUntracked(project: Project, path: FilePath): Described? {
         val file = path.virtualFile ?: return null
-        if (file.isDirectory) return null
+        // Asked before anything else: a link to a folder is one file to Git, and reading a link reads
+        // whatever it points to, inside the repository or not.
+        val link = linkTarget(path)
+        if (link == null && file.isDirectory) return null
 
         val shown = relative(project, path)
 
         fun bare(note: String, binary: Boolean = false) =
             Described(FileDiff(FileDiff.header(FileDiff.Kind.ADDED, shown, note = note), ""), binary)
 
-        if (file.fileType.isBinary) return bare("binary, content not shown", binary = true)
-        if (file.length > MAX_UNTRACKED_BYTES) return bare("too large, content not shown")
+        if (link == null && file.fileType.isBinary) return bare("binary, content not shown", binary = true)
+        if (link == null && file.length > MAX_UNTRACKED_BYTES) return bare("too large, content not shown")
 
-        val lines = UnifiedHunks.lines(String(file.contentsToByteArray(), file.charset))
+        val lines = UnifiedHunks.lines(link ?: String(file.contentsToByteArray(), file.charset))
         val replacements = listOf(Replacement(0, 0, lines))
         return Described(
             FileDiff(
-                FileDiff.header(FileDiff.Kind.ADDED, shown, added = lines.size, note = "untracked"),
+                FileDiff.header(
+                    FileDiff.Kind.ADDED,
+                    shown,
+                    added = lines.size,
+                    note = if (link != null) "untracked, symbolic link" else "untracked",
+                ),
                 UnifiedHunks.write(emptyList(), replacements),
             ),
         )
     }
+
+    /**
+     * Where [path] points when it is a symbolic link on disk, or null when it is not one. Git commits a link
+     * as this text and never as what it points to - which may well be a file outside the repository.
+     */
+    private fun linkTarget(path: FilePath): String? = runCatching {
+        val file = Path.of(path.path)
+        if (Files.isSymbolicLink(file)) Files.readSymbolicLink(file).toString().replace('\\', '/') else null
+    }.getOrNull()
 
     private fun isBinary(revision: ContentRevision?): Boolean =
         revision != null && IdeaTextPatchBuilder.isBinaryRevision(revision)

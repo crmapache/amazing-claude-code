@@ -123,7 +123,9 @@ internal object CommitMessageGenerator {
             job.indicator.checkCanceled()
             ask(project, job, body, finish)
         } catch (e: ProcessCanceledException) {
-            // Cancelled: the one outcome that is not reported.
+            // Reported like any failure, so the field never stays in its loading state: when it was the person
+            // who cancelled, finish says nothing anyway.
+            finish(Outcome.Failed("Generating the message was interrupted - try again."))
         } catch (e: Throwable) {
             thisLogger().warn("Generating a commit message failed", e)
             finish(Outcome.Failed(e.message ?: "Generating the message failed."))
