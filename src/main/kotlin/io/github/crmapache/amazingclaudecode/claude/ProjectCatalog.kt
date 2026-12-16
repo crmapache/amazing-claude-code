@@ -900,7 +900,9 @@ internal class ProjectCatalog(
             attachments = attachments,
             rejected = rejected,
             settingSources = SettingSources.of(project),
-            onError = { message -> sendImproved(clientId, sessionId, id, error = shortError(message)) },
+            onError = { message ->
+                sendImproved(clientId, sessionId, id, error = OneOffAnswer.shortError(message, "Could not rewrite the prompt.", ERROR_LIMIT))
+            },
             onResult = { text -> sendImproved(clientId, sessionId, id, text = text) },
         )
     }
@@ -916,15 +918,6 @@ internal class ProjectCatalog(
                 error?.let { put("error", it) }
             }.toString(),
         )
-    }
-
-    /**
-     * A failure as one line under the input field. The CLI can be verbose when it is unhappy - a stack of
-     * a rate limit, a whole usage page - and none of that fits in the strip where it has to be read.
-     */
-    private fun shortError(message: String): String {
-        val line = message.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "Could not rewrite the prompt."
-        return if (line.length > ERROR_LIMIT) "${line.take(ERROR_LIMIT)}…" else line
     }
 
     // --- Bash mode -----------------------------------------------------------------
