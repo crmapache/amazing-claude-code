@@ -245,7 +245,7 @@ models; `openFile` - open-in-editor; фидбэк и лог незнакомог
 `usageStatsPreview`, `usageChanged` - usage-stats; `PanelKeys.install`, `pressPanelKey`, `sendPanelKeys`,
 `watchKeymap`, `openKeymap` - panel-keys.
 
-**`ClaudeCli.kt`**: всё написанное человеком - в stdin (аргументы запуска в CLAUDE.md, prompt-improver);
+**`ClaudeCli.kt`**: всё написанное человеком - в stdin (аргументы запуска в CLAUDE.md, prompt-improver; `commit/CommitMessageGenerator` - commit-message);
 `run`/`onStarted` и отмена - search; `--tools ""` у разовых запусков - task-list; `noSignIn` (запуск без
 чьего-либо входа) - accounts.
 
