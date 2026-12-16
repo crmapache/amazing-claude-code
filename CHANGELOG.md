@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.75] - 2026-12-16
+
+- Changed: a small internal cleanup with no visible effect. When rewriting a prompt or a search by the model fails, the panel shows what Claude Code said as a single line, cut short if it runs long. The two features did this with their own copies of the same code; they now share one, and each keeps its own length limit and its own message for a failure that came with no words. New tests check that shortening on its own. The plugin works exactly as before.
+
 ## [0.13.74] - 2026-12-14
 
 - Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on. That release closes published security advisories about ways a malicious client could make a relay run out of memory or crash. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
@@ -1220,7 +1224,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...HEAD
+[0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
 [0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
 [0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
 [0.13.72]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...0.13.72
