@@ -234,6 +234,55 @@ export const dropEmptyText = (root: HTMLElement): void => {
   }
 }
 
+/** The elements Chromium wraps typed text in when it carries a style along - see unwrapStrays. */
+const STRAY_TAGS = new Set(['FONT', 'SPAN'])
+
+/**
+ * Puts back as plain text what Chromium wrapped in <font> and <span> elements of its own.
+ *
+ * Typing over a selection that begins beside a chip (Shift+Home on a line the chip opens, then a letter)
+ * makes Chromium carry the chip's look over to the new text: the letter comes out in the chip's colour, size
+ * and tinted backing, inside a <font><span style> pair. That is not only paint. The field is read by what
+ * stands in it, and an element that is not a chip reads as a block of its own - a line break in front of its
+ * text when anything stands before it (see blockText) - so the message went out with a blank line in it.
+ *
+ * Only these two inline wrappers, and only with nothing but text inside: a block the browser split the
+ * field into (see blockText) is meant to be read as one, and a wrapper that holds a chip is not ours to
+ * flatten. A caret or a selection end inside a wrapper moves to the same place in the text that replaces it.
+ */
+export const unwrapStrays = (root: HTMLElement): void => {
+  for (const node of Array.from(root.children)) {
+    if (!(node instanceof HTMLElement) || chipByNode.has(node) || !STRAY_TAGS.has(node.tagName)) continue
+    if (Array.from(node.querySelectorAll('*')).some((inner) => !STRAY_TAGS.has(inner.tagName))) continue
+
+    const selection = window.getSelection()
+    const ends = selection
+      ? [
+          { node: selection.anchorNode, offset: selection.anchorOffset },
+          { node: selection.focusNode, offset: selection.focusOffset },
+        ]
+      : []
+    // How many characters of the wrapper lie before each end of the selection - or nothing, when it is
+    // outside the wrapper and stays as it is.
+    const inside = ends.map(({ node: at, offset }) => {
+      if (!at || !node.contains(at)) return null
+      const range = document.createRange()
+      range.setStart(node, 0)
+      range.setEnd(at, offset)
+      return range.toString().length
+    })
+
+    const text = document.createTextNode(node.textContent ?? '')
+    node.replaceWith(text)
+    if (!selection || inside.every((length) => length === null)) continue
+
+    const [anchor, focus] = ends.map(({ node: at, offset }, index) =>
+      inside[index] === null ? { node: at, offset } : { node: text, offset: inside[index] ?? 0 },
+    )
+    if (anchor?.node && focus?.node) selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset)
+  }
+}
+
 /** An empty range at the very end of the contents - the fallback when there is no caret. */
 const endRange = (root: HTMLElement): Range => {
   const range = document.createRange()
@@ -432,34 +481,65 @@ const chipNodeOf = (node: Node | null | undefined): HTMLElement | null =>
   node instanceof HTMLElement && chipByNode.has(node) ? node : null
 
 /**
- * The chip the caret will run into on the arrow's next step - or nothing, when what lies on that side is
- * an ordinary character.
+ * The chip standing on this side of a place in the field - or nothing, when what lies on that side is an
+ * ordinary character.
  *
  * We check the edge specifically: in the middle of a word what lies to the left of the caret is a letter
  * rather than an attachment, and there is nothing there to stop the movement for.
  */
-export const chipBesideCaret = (root: HTMLElement, direction: 'backward' | 'forward'): HTMLElement | null => {
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null
+const chipBeside = (
+  root: HTMLElement,
+  container: Node | null,
+  offset: number,
+  direction: 'backward' | 'forward',
+): HTMLElement | null => {
+  if (!container || !root.contains(container)) return null
 
-  const range = selection.getRangeAt(0)
-  const { startContainer, startOffset } = range
-  if (!root.contains(startContainer)) return null
-
-  if (startContainer.nodeType === Node.TEXT_NODE) {
-    const length = (startContainer.textContent ?? '').length
-    if (direction === 'backward' ? startOffset > 0 : startOffset < length) return null
-    return chipNodeOf(direction === 'backward' ? startContainer.previousSibling : startContainer.nextSibling)
+  if (container.nodeType === Node.TEXT_NODE) {
+    const length = (container.textContent ?? '').length
+    if (direction === 'backward' ? offset > 0 : offset < length) return null
+    return chipNodeOf(direction === 'backward' ? container.previousSibling : container.nextSibling)
   }
 
   // The caret stands right between the field's children: the offset is a child's number rather than a
   // character's.
-  if (startContainer === root) {
+  if (container === root) {
     const children = Array.from(root.childNodes)
-    return chipNodeOf(children[direction === 'backward' ? startOffset - 1 : startOffset])
+    return chipNodeOf(children[direction === 'backward' ? offset - 1 : offset])
   }
 
   return null
+}
+
+/** The chip the caret will run into on the arrow's next step - see chipBeside. */
+export const chipBesideCaret = (root: HTMLElement, direction: 'backward' | 'forward'): HTMLElement | null => {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null
+
+  const { startContainer, startOffset } = selection.getRangeAt(0)
+  return chipBeside(root, startContainer, startOffset, direction)
+}
+
+/**
+ * A step by a word over the chip the caret - or, with `extend`, the moving end of the selection - stands
+ * beside. Returns whether there was such a chip to step over.
+ *
+ * The browser cannot do it: with nothing of the chip's own in the field's tree (see renderChipNode) the
+ * start of the previous word is the very place the caret already is, and Ctrl+Left stands still in front
+ * of a chip for good, Ctrl+Right behind it. So the step is made by hand - over the chip as a whole, to its
+ * far side - and the browser keeps every step that has no chip beside it.
+ */
+export const stepWordOverChip = (root: HTMLElement, direction: 'backward' | 'forward', extend: boolean): boolean => {
+  const selection = window.getSelection()
+  if (!selection) return false
+
+  const chip = chipBeside(root, selection.focusNode, selection.focusOffset, direction)
+  if (!chip) return false
+
+  const index = Array.from(root.childNodes).indexOf(chip) + (direction === 'forward' ? 1 : 0)
+  if (extend) selection.extend(root, index)
+  else selection.collapse(root, index)
+  return true
 }
 
 /**
@@ -1064,7 +1144,8 @@ export const relabelChips = (root: HTMLElement, base: number): boolean => {
     const next: Chip = { ...chip, value }
     chipByNode.set(node, next)
 
-    const label = Array.from(node.childNodes).find((child) => child.nodeType === Node.TEXT_NODE)
+    // The caption lives in the chip's shadow root rather than among its children (see renderChipNode).
+    const label = Array.from(node.shadowRoot?.childNodes ?? []).find((child) => child.nodeType === Node.TEXT_NODE)
     if (label) label.textContent = chipLabel(next)
     changed = true
   }
@@ -1076,6 +1157,18 @@ export const relabelChips = (root: HTMLElement, base: number): boolean => {
  * Builds an attachment chip as an ordinary DOM node rather than JSX: React cannot peacefully share the
  * contents of a contentEditable with a browser that edits the DOM itself on every typed character - these
  * nodes React must never see.
+ *
+ * The caption and the buttons live in the chip's shadow root, not among its children. contentEditable=false
+ * does not keep Chromium's caret out of a chip: Home on a line that starts with one put the caret on the
+ * caption's first letter, where it vanished and the next keys typed nothing, and Shift+Home ended the
+ * selection inside the chip the same way. Nor did the arrows fare better: the caret they leave in front of
+ * a chip that opens a line after a typed break (placeCaretBeside) took the next letter to the end of the
+ * line above. With nothing in the field's own tree to stand in, the chip is one indivisible thing to the
+ * browser's line navigation, and all of that works natively - wrapped lines included. A wrapper around the
+ * contents, a <slot>, another display or user-select were each tried and each left one of those cases
+ * broken. Everything that reads the field goes by chipByNode and never by the chip's text, so the host
+ * stays exactly what it was; only the caption is looked up in the shadow root (see relabelChips), and the
+ * buttons are styled through ::part (see .token in composer.module.css).
  */
 const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void): HTMLElement => {
   const node = document.createElement('span')
@@ -1090,10 +1183,11 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
   // hover at all, which is exactly what is wanted.
   if (!preview) node.title = chipTitle(chip)
   Object.assign(node.style, CHIP_STYLE[chip.kind])
+  const inside = node.attachShadow({ mode: 'open' })
 
   // There is deliberately no attachment type icon here: it added nothing to the caption while taking up
   // room at the chip's start. The type is visible from the colour and from the caption itself.
-  node.appendChild(document.createTextNode(chipLabel(chip)))
+  inside.appendChild(document.createTextNode(chipLabel(chip)))
 
   /**
    * Only on a collapsed paste: it is the one chip with nothing behind it but text - which means there is
@@ -1105,7 +1199,7 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
   if (onExpand) {
     const expand = document.createElement('button')
     expand.type = 'button'
-    expand.className = s.tokenExpand ?? ''
+    expand.part.add('expand')
     expand.innerHTML =
       '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1115,18 +1209,18 @@ const renderChipNode = (chip: Chip, onRemove: () => void, onExpand?: () => void)
       event.stopPropagation()
       onExpand()
     })
-    node.appendChild(expand)
+    inside.appendChild(expand)
   }
 
   const remove = document.createElement('button')
   remove.type = 'button'
-  remove.className = s.tokenRemove ?? ''
+  remove.part.add('remove')
   remove.textContent = '×'
   remove.addEventListener('click', (event) => {
     event.stopPropagation()
     onRemove()
   })
-  node.appendChild(remove)
+  inside.appendChild(remove)
 
   chipByNode.set(node, chip)
   return node
