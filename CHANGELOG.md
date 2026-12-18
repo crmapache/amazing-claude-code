@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.76] - 2026-12-18
+
+- Changed: a small internal update with no visible effect. Voice input listens in the language picked in its settings, and that choice goes to Deepgram as a language code. New tests now check the list of languages the settings offer: a saved choice is used only while the list still offers it, and anything else, including no choice at all, is heard as English; every language is listed once, in a fixed order, under a code written the way Deepgram takes it, with its own name and its English one. The plugin's own code is unchanged. The plugin works exactly as before.
+
 ## [0.13.75] - 2026-12-16
 
 - Changed: a small internal cleanup with no visible effect. When rewriting a prompt or a search by the model fails, the panel shows what Claude Code said as a single line, cut short if it runs long. The two features did this with their own copies of the same code; they now share one, and each keeps its own length limit and its own message for a failure that came with no words. New tests check that shortening on its own. The plugin works exactly as before.
@@ -1224,7 +1228,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...HEAD
+[0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
 [0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
 [0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
 [0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
