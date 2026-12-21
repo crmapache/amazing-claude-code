@@ -9,6 +9,10 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.77] - 2026-12-21
+
+- Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on, 8.23.4. That release closes two published security advisories. One of them concerns a relay directly: a client that sent a message in a great many tiny pieces could keep the relay busy for seconds at a time, and everybody else's messages waited; the other is about compressed messages, which the relay does not accept. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
+
 ## [0.13.76] - 2026-12-18
 
 - Changed: a small internal update with no visible effect. Voice input listens in the language picked in its settings, and that choice goes to Deepgram as a language code. New tests now check the list of languages the settings offer: a saved choice is used only while the list still offers it, and anything else, including no choice at all, is heard as English; every language is listed once, in a fixed order, under a code written the way Deepgram takes it, with its own name and its English one. The plugin's own code is unchanged. The plugin works exactly as before.
@@ -1228,7 +1232,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...HEAD
+[0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
 [0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
 [0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
 [0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
