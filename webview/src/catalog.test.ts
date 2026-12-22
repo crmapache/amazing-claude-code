@@ -144,13 +144,60 @@ describe('the model catalogue', () => {
 
   /**
    * The CLI answers in English whatever the panel is set to - it has no idea which language this is. So
-   * where its list names a model the panel has words for, the panel's own line is used and only the set
-   * of models comes from the CLI.
+   * where its list names a model the panel has words for, the panel's own line is used, and what comes from
+   * the CLI is the set of models and the generation each of them is at.
    */
   it('describes a known model in the panel’s language rather than the CLI’s', () => {
     const models = [{ value: 'sonnet', label: 'Sonnet', resolved: 'claude-sonnet-5', description: 'Efficient for routine tasks' }]
 
-    expect(modelOptions(ru, models)[0]?.sub).toBe(ru.models.sonnet.sub)
+    expect(modelOptions(ru, models)[0]?.sub).toBe(`Sonnet 5 · ${ru.models.sonnet.sub}`)
+  })
+
+  /**
+   * The generation used to be written into the dictionaries, and the menu went on offering "Opus 5" and
+   * "Haiku 4.5" while the button under it already said 5.6 and 5.5.
+   */
+  it('takes the generation from the catalogue, so that a new one needs no new build of the panel', () => {
+    const subOf = (value: string, resolved: string) =>
+      modelOptions(en, [{ value, label: value, description: 'the CLI’s own line', resolved }])[0]?.sub
+
+    expect(subOf('opus', 'claude-opus-5-6')).toBe(`Opus 5.6 · ${en.models.opus.sub}`)
+    expect(subOf('opus', 'claude-opus-7')).toBe(`Opus 7 · ${en.models.opus.sub}`)
+    expect(subOf('opus[1m]', 'claude-opus-5-6[1m]')).toBe(`Opus 5.6 1M · ${en.models.opus1m.sub}`)
+    expect(subOf('fable', 'claude-fable-5-2')).toBe(`Fable 5.2 · ${en.models.fable.sub}`)
+    expect(subOf('haiku', 'claude-haiku-4-5-20251001')).toBe(`Haiku 4.5 · ${en.models.haiku.sub}`)
+    expect(subOf('default', 'claude-opus-5-6')).toBe(`Opus 5.6 · ${en.models.default.sub}`)
+  })
+
+  it('names no generation it cannot read for certain', () => {
+    const unreadable = [
+      '',
+      'opus',
+      'gpt-6.2-sol',
+      'provider-opus-7',
+      'claude-experimental-9',
+      'claude-octopus-7',
+      'claude-opusplan-5',
+      'claude-opus-4-5@20251101',
+      'us.anthropic.claude-opus-4-5-20251101-v1:0',
+    ]
+
+    for (const resolved of unreadable) {
+      const models = [{ value: 'opus', label: 'Opus', description: 'the CLI’s own line', resolved }]
+      expect(modelOptions(en, models)[0]?.sub, resolved).toBe(en.models.opus.sub)
+    }
+  })
+
+  it('names no generation for opusplan - two models stand behind it', () => {
+    const models = [{ value: 'opusplan', label: 'Opus Plan Mode', description: '', resolved: 'claude-opus-5-6' }]
+
+    expect(modelOptions(en, models)[0]?.sub).toBe(en.models.opusplan.sub)
+  })
+
+  it('keeps generations out of every dictionary - written there, they go stale in silence', () => {
+    for (const { id } of LOCALES) {
+      expect(JSON.stringify(DICTIONARIES[id].models), id).not.toMatch(/(opus|fable|sonnet|haiku)[\s-]*(?!1m\b)\d/i)
+    }
   })
 
   /** The caption is as much the panel's own as the line under it - "Default (recommended)" is a sentence. */

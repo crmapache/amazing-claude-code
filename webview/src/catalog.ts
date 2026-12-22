@@ -33,6 +33,29 @@ export const modelCatalogue = (t: Dict): MenuOption[] => [
   { id: 'opusplan', label: t.models.opusplan.label, sub: t.models.opusplan.sub },
 ]
 
+/** An identifier the generation reads out of for certain: "claude-opus-5-6[1m]", "claude-haiku-4-5-20251001". */
+const CLAUDE_MODEL = /^claude-([a-z]+)-\d{1,2}(-\d{1,2})?(-\d{8})?(\[1m\])?$/
+
+/**
+ * What stands behind a line of the catalogue right now - "Opus 5.6" - or nothing when it cannot be told.
+ *
+ * Only the CLI knows this, so it is never written into the dictionaries: there it went stale in silence,
+ * and the menu offered "Opus 5" while the button under it already said 5.6. An identifier in somebody
+ * else's spelling (a proxy, Bedrock, Vertex) gives no generation at all - none is better than a wrong
+ * one. Neither does "opusplan": two models stand behind it, whatever the catalogue expands it into.
+ */
+const generationOf = (model: ModelInfo): string => {
+  // The whole word, unlike modelFamily: that one looks for a family anywhere in the name.
+  const family = CLAUDE_MODEL.exec(model.resolved)?.[1]
+  const known = family !== 'opusplan' && MODEL_FAMILIES.some((option) => option.id === family)
+
+  if (model.value === 'opusplan' || !known) {
+    return ''
+  }
+
+  return modelLabel(model.resolved)
+}
+
 /**
  * The CLI's catalogue in the shape the menu understands, with the hand-added models after it. An
  * unavailable line is shown - exactly as the terminal does - but marked: seeing that a model exists and
@@ -40,8 +63,9 @@ export const modelCatalogue = (t: Dict): MenuOption[] => [
  *
  * The CLI's own descriptions come in English and cannot be anything else - it does not know what
  * language this panel is in. So where its list names a model we have words for, ours are used: what the
- * catalogue decides is *which* models exist, which is the part only it can know. Anything unfamiliar
- * keeps the description the CLI gave it - an English line for one model reads better than no line.
+ * catalogue decides is *which* models exist and which generation each is at (see generationOf), which is
+ * the part only it can know. Anything unfamiliar keeps the description the CLI gave it - an English line
+ * for one model reads better than no line.
  *
  * [custom] stands apart from all of that and is added to whichever of the two lists is in force,
  * including the built-in one: a model somebody typed in exists because they said so, and a panel still
@@ -56,11 +80,12 @@ export const modelOptions = (t: Dict, models: ModelInfo[] | null, custom: string
       ? ours
       : models.map((model) => {
           const known = ours.find((option) => option.id === model.value)
+          const described = known && [generationOf(model), known.sub].filter(Boolean).join(' · ')
 
           return {
             id: model.value,
             label: known?.label ?? (model.label || model.value),
-            sub: known?.sub ?? model.description,
+            sub: described ?? model.description,
             ...(model.disabled ? { tag: t.models.unavailable } : {}),
           }
         })
