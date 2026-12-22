@@ -398,6 +398,31 @@ class SessionFanOutTest : BasePlatformTestCase() {
         assertTrue(hub.tabs.contains("second-phone"))
     }
 
+    fun testOnlyAnActualCloseAsksOtherWindowsToReleaseTheFeed() {
+        val hub = hub()
+        val other = Recorder("watching-close")
+        val closed = """{"type":"sessionClosed","tabId":"temporary"}"""
+        hub.register(other)
+        try {
+            hub.openSession("temporary", parentId = null, title = "", quote = "")
+            hub.attach(other.id)
+            assertFalse(other.received.contains(closed))
+
+            other.received.clear()
+            hub.closeSession("temporary", byPerson = true)
+            assertEquals(1, other.received.count { it == closed })
+            assertTrue(other.received.indexOf(closed) < other.received.indexOfFirst { it.contains("\"type\":\"sessions\"") })
+
+            other.received.clear()
+            hub.openSession("temporary", parentId = null, title = "", quote = "")
+            hub.attach(other.id)
+            assertFalse(other.received.contains(closed))
+        } finally {
+            hub.detach(other.id)
+            if (hub.tabs.contains("temporary")) hub.closeSession("temporary")
+        }
+    }
+
     /**
      * A tab closed and opened again comes back under its own identifier, with a journal of its own. A phone that
      * was away across both returns with a number from the old journal - and is handed the new one afresh, not

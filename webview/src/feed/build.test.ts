@@ -3456,6 +3456,8 @@ describe('the live counter of the current turn (turnStartedAt)', () => {
     // new one rather than the very same one, otherwise useReducer decides there is nothing to render and
     // the counter beside "Claude is thinking" does not move.
     expect(ticked).not.toBe(running)
+    expect(ticked.items).toBe(running.items)
+    expect(ticked.background).toBe(running.background)
     expect(ticked.turnStartedAt).toBe(1_700_000_000_000)
   })
 

@@ -65,10 +65,18 @@ internal class WorkTreeSnapshots(
         data object Unreadable : Content
     }
 
-    /** The stores that have been started afresh in this run of the IDE - see [take]. */
-    private val started = ConcurrentHashMap.newKeySet<String>()
+    /** A request window closes before git can read the first file. Its result is read under the queue lock. */
+    private class Batch {
+        var snapshot: Snapshot? = null
+    }
 
-    private val locks = ConcurrentHashMap<String, Any>()
+    private class Captures {
+        @Volatile
+        var next = Batch()
+        var started = false
+    }
+
+    private val captures = ConcurrentHashMap<String, Captures>()
 
     @Volatile
     private var swept = false
@@ -110,11 +118,26 @@ internal class WorkTreeSnapshots(
      */
     fun take(root: File, fresh: Boolean = false): Snapshot? {
         sweep()
-        val repo = repoOf(root) ?: return null
-        val key = repo.store.path
-        synchronized(locks.computeIfAbsent(key) { Any() }) {
-            val first = started.add(key)
-            if (fresh || first || !repo.index.isFile) restart(repo)
+        val queue = captures.computeIfAbsent(root.absolutePath) { Captures() }
+        // Join before waiting for the index. Callers already waiting when a scan starts can all use
+        // it. Anyone arriving during the scan needs the next one, even if this one is still running:
+        // the agent may just have written a file git has already passed.
+        val requested = queue.next
+        val start = System.nanoTime()
+        synchronized(queue) {
+            requested.snapshot?.let { return it }
+
+            // If git failed, let the next waiter try for everyone still waiting. Do not multiply a
+            // hung git's timeout by the number of tabs.
+            val batch = queue.next
+            if (requested !== batch && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= timeoutMs) return null
+
+            // rev-parse only locates the repository. Close the batch before touching either index.
+            val repo = repoOf(root)
+            queue.next = Batch()
+            if (repo == null) return null
+            if (fresh || !queue.started || !repo.index.isFile) restart(repo)
+            queue.started = true
             // A lock of our own index is never anybody else's: one left by a git that was stopped half way.
             File(repo.store, "index.lock").delete()
 
@@ -124,7 +147,10 @@ internal class WorkTreeSnapshots(
             val tree = run(repo.root, env, null, "write-tree")?.toString(Charsets.UTF_8)?.trim() ?: return null
             if (!OBJECT_ID.matches(tree)) return null
             repo.store.setLastModified(System.currentTimeMillis())
-            return Snapshot(repo, tree)
+            return Snapshot(repo, tree).also {
+                batch.snapshot = it
+                requested.snapshot = it
+            }
         }
     }
 

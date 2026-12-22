@@ -1334,6 +1334,13 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         modStates.clear(id)
         catalog.forgetCommands(id)
         locks.remove(id)
+        // An older strip (attach, for example) can arrive after a newer one. Tell the other windows
+        // explicitly which feed to release, before reopening can reuse its id. This is strip traffic
+        // like sessions, outside the journal and outside the phone's subscription to a sessionId.
+        deliver(buildJsonObject {
+            put("type", "sessionClosed")
+            put("tabId", id)
+        }.toString())
         tabs.close(id)
         broadcastSessions()
         if (byPerson) sendClosedTabs()
