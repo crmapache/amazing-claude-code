@@ -138,6 +138,16 @@ internal class ClaudePanel(
         )
     }
 
+    /** The same, for whether the feed has its timeline (see ClaudePreferences.timeline). */
+    fun timelineChanged() {
+        webview?.send(
+            buildJsonObject {
+                put("type", "timeline")
+                put("on", ClaudePreferences.timeline)
+            }.toString(),
+        )
+    }
+
     /** The same, for whether the tabs come back after a restart (see TabMemory). */
     fun restoreTabsChanged() {
         webview?.send(
@@ -754,6 +764,12 @@ internal class ClaudePanel(
             "setSpellcheck" -> {
                 ClaudePreferences.spellcheck = payload["on"]?.jsonPrimitive?.booleanOrNull != false
                 ClaudePanels.everyPanel { it.spellcheckChanged() }
+            }
+
+            // Whether the feed has its timeline. Machine-wide like the switches above.
+            "setTimeline" -> {
+                ClaudePreferences.timeline = payload["on"]?.jsonPrimitive?.booleanOrNull != false
+                ClaudePanels.everyPanel { it.timelineChanged() }
             }
 
             // Whether the tabs come back at all. Machine-wide: every project's memory is told, a switch

@@ -173,6 +173,9 @@ export const es: Dict = {
     ownFontSub: 'Solo el panel - el editor y la terminal quedan como están',
     ownFontChosen: (font) => `${font}, solo en el panel`,
     fontsNote: 'Fuentes monoespaciadas de esta computadora. El panel se compone como una terminal, así el código y las tablas conservan sus columnas.',
+    conversation: 'CONVERSACIÓN',
+    timeline: 'Mostrar la línea de tiempo de la conversación',
+    timelineHint: 'Un punto por cada mensaje tuyo, a la izquierda del panel',
   },
 
   restoreTabs: {
@@ -1172,6 +1175,7 @@ export const es: Dict = {
       cancel: 'No seguir',
     },
     jumpToLatest: 'Ir a lo más reciente',
+    timeline: 'Línea de tiempo de la conversación',
     copyBlock: 'Copiar este bloque',
     copyReply: 'Copiar toda la respuesta',
     moreActions: 'Más',

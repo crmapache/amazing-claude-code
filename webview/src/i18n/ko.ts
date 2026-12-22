@@ -173,6 +173,9 @@ export const ko: Dict = {
     ownFontSub: '패널에만 적용 - 편집기와 터미널은 그대로',
     ownFontChosen: (font) => `${font}, 패널에만`,
     fontsNote: '이 컴퓨터의 고정폭 글꼴입니다. 패널은 터미널처럼 표시되므로 코드와 표의 열이 맞춰집니다.',
+    conversation: '대화',
+    timeline: '대화 타임라인 표시',
+    timelineHint: '내 메시지마다 점 하나가 대화 왼쪽에 표시됩니다',
   },
 
   restoreTabs: {
@@ -1165,6 +1168,7 @@ export const ko: Dict = {
       cancel: '이어 가지 않기',
     },
     jumpToLatest: '최신으로 이동',
+    timeline: '대화 타임라인',
     copyBlock: '이 블록 복사',
     copyReply: '답변 전체 복사',
     moreActions: '더 보기',

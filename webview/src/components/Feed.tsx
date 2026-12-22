@@ -10,11 +10,11 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react'
-import { drawnInFeed, openThought, spokenAnswer } from '../feed/build'
+import { beginsMidway, drawnInFeed, openThought, spokenAnswer } from '../feed/build'
 import { copiedText } from '../feed/copy'
 import { parseParagraphs } from '../feed/markdown'
 import { PIN_LIMIT, isPinned, pinnedRows, type SavedPin } from '../feed/pins'
-import { placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
+import { isAtBottom, placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
 import { matchSpans } from '../feed/searchText'
 import { agentsWaiting, askerOf } from '../feed/streamStatus'
 import { mathVersion, subscribeMath } from '../math'
@@ -22,6 +22,8 @@ import type { PaintedTerm } from '../protocol'
 import type { FeedItem, FeedRowItem, ToolItem, UserItem } from '../feed/types'
 import type { PanelState } from '../feed/panelState'
 import type { CardState } from '../hooks/useCardState'
+import { useTimelinePrompts } from '../hooks/useConversationTimeline'
+import { ConversationTimeline, type TimelineHandle } from './ConversationTimeline'
 import s from './feed.module.css'
 import { BashCard } from './items/BashCard'
 import { ChangesRow, type RevertChanges } from './items/ChangesRow'
@@ -54,9 +56,6 @@ import { PinnedBar } from './PinnedBar'
 import { ScrollThumb } from './ScrollThumb'
 import { useT } from '../i18n'
 
-/** A dozen and a half pixels of slack: scrolling lands exactly at the bottom only rarely. */
-const BOTTOM_THRESHOLD_PX = 16
-
 /** How long an opened card keeps the feed in place - long enough for it to finish growing. */
 const HOLD_MS = 400
 
@@ -79,9 +78,6 @@ const highlightRegistry = (): HighlightRegistry | undefined => {
   if (typeof CSS === 'undefined' || typeof Highlight === 'undefined') return undefined
   return 'highlights' in CSS ? CSS.highlights : undefined
 }
-
-const isAtBottom = (element: HTMLElement): boolean =>
-  element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX
 
 interface FeedProps {
   items: FeedItem[]
@@ -231,6 +227,14 @@ interface FeedProps {
    */
   onActions?: (item: FeedItem) => void
   /**
+   * Whether the feed has its timeline, a dot per message of the person down its left (see
+   * ConversationTimeline). The panel's own feed alone: an agent's log and a scenario's step hold no
+   * conversation to find one's way through, and a phone has no room for the strip.
+   */
+  timeline?: boolean
+  /** How many of the person's messages stand above the first loaded one - see promptsBefore in feed/build. */
+  promptsBefore?: number
+  /**
    * When the IDE carries this conversation on by itself after a limit - see PanelState.carryOn. Drawn as the
    * last row of the feed, with [onCancelCarryOn] as the way to say no.
    */
@@ -272,6 +276,8 @@ export const Feed = ({
   onFindPin,
   onPin,
   onActions,
+  timeline = false,
+  promptsBefore,
   carryOn,
   onCancelCarryOn,
 }: FeedProps) => {
@@ -627,11 +633,17 @@ export const Feed = ({
     [cards, holdPressed],
   )
 
+  const prompts = useTimelinePrompts(items, pins)
+  const timelineRef = useRef<TimelineHandle | null>(null)
+
   useEffect(() => {
     const element = view.current
     if (!element) return
 
-    const observer = new ResizeObserver(toBottom)
+    const observer = new ResizeObserver(() => {
+      toBottom()
+      timelineRef.current?.measure()
+    })
     for (const child of Array.from(element.children)) observer.observe(child)
     observer.observe(element)
 
@@ -843,7 +855,7 @@ export const Feed = ({
 
   return (
     <div
-      className={s.feedWrap}
+      className={timeline ? `${s.feedWrap} ${s.withTimeline}` : s.feedWrap}
       // How much slack the feed keeps at its top for the strip lying over it - see .pins and .feed.
       style={{ ['--acc-pins-height']: `${pinsHeight}px` } as CSSProperties}
     >
@@ -948,6 +960,17 @@ export const Feed = ({
         ) : null}
 
       </main>
+
+      {timeline ? (
+        <ConversationTimeline
+          ref={timelineRef}
+          view={view}
+          prompts={prompts}
+          before={promptsBefore}
+          midway={beginsMidway(items)}
+          pinsHeight={pinsHeight}
+        />
+      ) : null}
 
       <ScrollThumb targetRef={view} />
 

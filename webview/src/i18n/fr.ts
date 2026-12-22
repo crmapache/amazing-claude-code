@@ -177,6 +177,9 @@ export const fr: Dict = {
     ownFontSub: 'Le panneau seul - l’éditeur et le terminal restent tels quels',
     ownFontChosen: (font) => `${font}, dans le panneau seul`,
     fontsNote: 'Polices à chasse fixe de cet ordinateur. Le panneau est composé comme un terminal, pour que le code et les tableaux gardent leurs colonnes.',
+    conversation: 'CONVERSATION',
+    timeline: 'Afficher la frise de la conversation',
+    timelineHint: 'Un point pour chacun de vos messages, à gauche du fil',
   },
 
   restoreTabs: {
@@ -1176,6 +1179,7 @@ export const fr: Dict = {
       cancel: 'Ne pas reprendre',
     },
     jumpToLatest: 'Aller au plus récent',
+    timeline: 'Frise de la conversation',
     copyBlock: 'Copier ce bloc',
     copyReply: 'Copier toute la réponse',
     moreActions: 'Plus',

@@ -175,6 +175,9 @@ export const ja: Dict = {
     ownFontSub: 'パネルだけ - エディターとターミナルはそのまま',
     ownFontChosen: (font) => `${font}（パネルだけ）`,
     fontsNote: 'このコンピューターの等幅フォントです。パネルはターミナルのように組まれるので、コードや表の桁がそろいます。',
+    conversation: '会話',
+    timeline: '会話のタイムラインを表示',
+    timelineHint: '自分のメッセージごとに点が 1 つ、会話の左側に並びます',
   },
 
   restoreTabs: {
@@ -1167,6 +1170,7 @@ export const ja: Dict = {
       cancel: '続けない',
     },
     jumpToLatest: '最新へ移動',
+    timeline: '会話のタイムライン',
     copyBlock: 'このブロックをコピー',
     copyReply: '返信全体をコピー',
     moreActions: 'その他',

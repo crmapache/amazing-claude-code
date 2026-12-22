@@ -25,6 +25,7 @@ internal object ClaudePreferences {
         val restoreTabs: Boolean,
         val shareEditor: Boolean,
         val spellcheck: Boolean,
+        val timeline: Boolean,
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -41,6 +42,7 @@ internal object ClaudePreferences {
         restoreTabs = restoreTabs,
         shareEditor = shareEditor,
         spellcheck = spellcheck,
+        timeline = timeline,
     )
 
     var model: String
@@ -242,6 +244,17 @@ internal object ClaudePreferences {
     var spellcheck: Boolean
         get() = read(SPELLCHECK_KEY) != SPELLCHECK_OFF
         set(value) = write(SPELLCHECK_KEY, if (value) "" else SPELLCHECK_OFF)
+
+    /**
+     * Whether the feed has its timeline - a dot per message of the person, down the left (see
+     * ConversationTimeline.tsx).
+     *
+     * On unless switched off, stored the other way round like [shareEditor]. Machine-wide: it is about how one
+     * finds a way back through a long conversation, not about any one repository.
+     */
+    var timeline: Boolean
+        get() = read(TIMELINE_KEY) != TIMELINE_OFF
+        set(value) = write(TIMELINE_KEY, if (value) "" else TIMELINE_OFF)
 
     /**
      * The models somebody named by hand, because Claude Code does not name them (see CustomModels.tsx).
@@ -490,6 +503,8 @@ internal object ClaudePreferences {
     private const val SHARE_EDITOR_OFF = "off"
     private const val SPELLCHECK_KEY = "acc.spellcheck"
     private const val SPELLCHECK_OFF = "off"
+    private const val TIMELINE_KEY = "acc.timeline"
+    private const val TIMELINE_OFF = "off"
     private const val CUSTOM_MODELS_KEY = "acc.models.custom"
     private const val EXECUTABLE_KEY = "acc.executable"
     private const val MUTED_SOUNDS_KEY = "acc.sounds.muted"

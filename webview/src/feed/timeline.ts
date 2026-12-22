@@ -51,6 +51,16 @@ export const timelinePrompts = (items: readonly FeedItem[], pins: readonly strin
   return prompts
 }
 
+/** Whether two lists of dots are the same ones: the same messages, untouched, with the same pins. */
+export const samePrompts = (left: readonly TimelinePrompt[], right: readonly TimelinePrompt[]): boolean =>
+  left.length === right.length &&
+  left.every(
+    ({ item, promptPinned, replyPinned }, index) =>
+      item === right[index].item &&
+      promptPinned === right[index].promptPinned &&
+      replyPinned === right[index].replyPinned,
+  )
+
 /** The loaded prompts that have a dot right now, as indexes into them: from [start] up to, not including, [end]. */
 export interface TimelineWindow {
   start: number

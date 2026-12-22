@@ -176,6 +176,9 @@ export const de: Dict = {
     ownFontSub: 'Nur das Panel - Editor und Terminal bleiben, wie sie sind',
     ownFontChosen: (font) => `${font}, nur im Panel`,
     fontsNote: 'Nichtproportionale Schriften auf diesem Computer. Der Verlauf ist wie ein Terminal gesetzt, damit Code und Tabellen ihre Spalten behalten.',
+    conversation: 'GESPRÄCH',
+    timeline: 'Zeitleiste des Gesprächs anzeigen',
+    timelineHint: 'Ein Punkt für jede eigene Nachricht, links neben dem Verlauf',
   },
 
   restoreTabs: {
@@ -1175,6 +1178,7 @@ export const de: Dict = {
       cancel: 'Nicht fortsetzen',
     },
     jumpToLatest: 'Zur neuesten Nachricht',
+    timeline: 'Zeitleiste des Gesprächs',
     copyBlock: 'Diesen Block kopieren',
     copyReply: 'Die ganze Antwort kopieren',
     moreActions: 'Mehr',

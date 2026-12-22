@@ -6,6 +6,7 @@ import {
   activePrompt,
   countPrompts,
   promptExcerpt,
+  samePrompts,
   timelineCapacity,
   timelinePrompts,
   timelineWindow,
@@ -64,6 +65,23 @@ describe('a pin on the timeline', () => {
   /** A page is cut by size and may begin in the middle of an answer. */
   it('marks nothing for an answer whose message is not loaded', () => {
     expect(marks(['b'], [answered('b'), sent('d')])).toEqual([['d', false, false]])
+  })
+})
+
+/** What keeps the whole timeline still while an answer is being printed. */
+describe('two lists of dots', () => {
+  const asked = sent('a')
+
+  it('are the same while only an answer has grown', () => {
+    const before = timelinePrompts([asked, answered('b')], [])
+    expect(samePrompts(before, timelinePrompts([asked, answered('b', { source: 'longer' })], []))).toBe(true)
+  })
+
+  it('differ by a message, by a changed one and by a pin', () => {
+    const before = timelinePrompts([asked, answered('b')], [])
+    expect(samePrompts(before, timelinePrompts([asked, sent('c')], []))).toBe(false)
+    expect(samePrompts(before, timelinePrompts([sent('a')], []))).toBe(false)
+    expect(samePrompts(before, timelinePrompts([asked, answered('b')], ['b']))).toBe(false)
   })
 })
 

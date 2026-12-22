@@ -224,6 +224,10 @@ export const en = {
     ownFontChosen: (font: string): string => `${font}, in the panel alone`,
     /** Above the list of fonts: why only monospaced ones are offered. */
     fontsNote: 'Monospaced fonts this computer has. The feed is set like a terminal, so code and tables keep their columns.',
+    /** Over the one switch about the feed itself (see ConversationTimeline). */
+    conversation: 'CONVERSATION',
+    timeline: 'Show conversation timeline',
+    timelineHint: 'A dot for each of your messages, down the left of the feed',
   },
 
   /**
@@ -1500,6 +1504,8 @@ export const en = {
     },
     /** The button that appears once the feed has been scrolled away from the newest message. */
     jumpToLatest: 'Jump to latest',
+    /** The name of the strip of dots, for whoever hears the panel rather than sees it. */
+    timeline: 'Conversation timeline',
     copyBlock: 'Copy this block',
     copyReply: 'Copy the whole reply',
     /** The three dots on a card, which open everything else it can do - the phone's sheet, or the desk's menu. */

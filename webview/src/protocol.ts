@@ -1066,6 +1066,11 @@ type ShellMessageBody =
          * setting - reads as on, which is what the browser does by itself (see ClaudePreferences.spellcheck).
          */
         spellcheck?: boolean
+        /**
+         * Whether the feed has its timeline, a dot per message of the person. Unset - a plugin older than the
+         * setting - reads as on (see ClaudePreferences.timeline).
+         */
+        timeline?: boolean
       }
       /**
        * Which of Claude Code's settings layers this project's conversations are started with - '' for
@@ -1416,6 +1421,8 @@ type ShellMessageBody =
   | { type: 'shareEditor'; on: boolean }
   /** The same, for whether the text fields check spelling - changed in this or another window. */
   | { type: 'spellcheck'; on: boolean }
+  /** The same, for whether the feed has its timeline - changed in this or another window. */
+  | { type: 'timeline'; on: boolean }
   /**
    * The anonymous usage statistics' state on this machine: whether the question has been answered, and when
    * a report last went through (zero for never). Not to be confused with `usage` above, which is the
@@ -2732,6 +2739,8 @@ export type WebviewMessage =
   | { type: 'setShareEditor'; on: boolean }
   /** Whether the panel's text fields check spelling - machine-wide (see ClaudePreferences.spellcheck). */
   | { type: 'setSpellcheck'; on: boolean }
+  /** Whether the feed has its timeline - machine-wide (see ClaudePreferences.timeline). */
+  | { type: 'setTimeline'; on: boolean }
   /** Which indicators around the input field are switched off - the whole list (see indicators.ts). */
   | { type: 'setHiddenIndicators'; hidden: string[] }
   /**

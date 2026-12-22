@@ -173,6 +173,9 @@ export const zh: Dict = {
     ownFontSub: '只影响面板 - 编辑器和终端保持不变',
     ownFontChosen: (font) => `${font}，只用于面板`,
     fontsNote: '这台电脑上的等宽字体。面板按终端的方式排版，代码和表格的列才能对齐。',
+    conversation: '对话',
+    timeline: '显示对话时间线',
+    timelineHint: '你的每条消息对应一个点，排在对话左侧',
   },
 
   restoreTabs: {
@@ -1165,6 +1168,7 @@ export const zh: Dict = {
       cancel: '不要继续',
     },
     jumpToLatest: '回到最新',
+    timeline: '对话时间线',
     copyBlock: '复制这段代码',
     copyReply: '复制整条回复',
     moreActions: '更多',

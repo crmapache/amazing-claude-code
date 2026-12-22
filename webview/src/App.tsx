@@ -114,7 +114,7 @@ import composer from './components/composer.module.css'
 import s from './components/shell.module.css'
 import { askReply, EMPTY_ASK_DRAFT, type AskDraft } from './feed/askDraft'
 import { bashCommand, shellText, type ShellRun } from './feed/bash'
-import { contextOf, initialPanelState, reducePanel, replayBoundary, type PanelState } from './feed/build'
+import { contextOf, initialPanelState, promptsBefore, reducePanel, replayBoundary, type PanelState } from './feed/build'
 import { deferFollowUpForCompact } from './feed/compact'
 import { editDeclines } from './feed/suggestion'
 import { FAST_MARK, FAST_MODE, fastAsked, fastModeShown, fastModeSub, modelHasFastMode, type FastModeShown } from './feed/fastMode'
@@ -788,6 +788,8 @@ export const App = () => {
    * says otherwise: it is what the browser does by itself, and the harness has no IDE to say it.
    */
   const [spellcheck, setSpellcheckState] = useState(true)
+  /** Whether the feed has its timeline (see ConversationTimeline.tsx). On until the IDE says otherwise. */
+  const [timeline, setTimelineState] = useState(true)
   /**
    * What the editor beside the panel shows right now - the file in front of the person and the lines
    * selected in it. Null with no text editor open, and always in the harness until a scenario says otherwise.
@@ -2412,6 +2414,7 @@ export const App = () => {
               setRestoreTabsState(message.preferences.restoreTabs !== false)
               setShareEditorState(message.preferences.shareEditor !== false)
               setSpellcheckState(message.preferences.spellcheck !== false)
+              setTimelineState(message.preferences.timeline !== false)
             }
             if (message.improve) setImproveInstructions(message.improve)
             feed({
@@ -2618,6 +2621,11 @@ export const App = () => {
           // Whether the text fields check spelling - flipped here or in another window.
           case 'spellcheck':
             setSpellcheckState(message.on)
+            break
+
+          // Whether the feed has its timeline - flipped here or in another window.
+          case 'timeline':
+            setTimelineState(message.on)
             break
 
           // The usage statistics' question, answered here or in any other IDE on the machine.
@@ -3982,6 +3990,12 @@ export const App = () => {
   const setSpellcheck = useCallback((on: boolean) => {
     send({ type: 'setSpellcheck', on })
     setSpellcheckState(on)
+  }, [])
+
+  /** Whether the feed has its timeline - applied here at once, and every window is told. */
+  const setTimeline = useCallback((on: boolean) => {
+    send({ type: 'setTimeline', on })
+    setTimelineState(on)
   }, [])
 
   /**
@@ -7163,6 +7177,8 @@ export const App = () => {
               savedPins={panel.savedPins}
               onFindPin={findPin}
               onPin={togglePinned}
+              timeline={timeline}
+              promptsBefore={promptsBefore(panel)}
               carryOn={panel.carryOn}
               onCancelCarryOn={() => send({ type: 'cancelCarryOn', sessionId: active })}
             />
@@ -7627,6 +7643,8 @@ export const App = () => {
               openScreen('font')
             }}
             onTheme={setTheme}
+            timeline={timeline}
+            onTimeline={setTimeline}
           />
         ) : null}
 

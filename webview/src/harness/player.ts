@@ -24,6 +24,9 @@ import type { Scenario, ScenarioStep } from './types'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** How many steps of a jump go one after another before the browser gets a turn - see jumpTo. */
+const BREATH_STEPS = 20
+
 /**
  * The clock the panel reads while a frame is photographed.
  *
@@ -2196,12 +2199,18 @@ export class ScenarioPlayer {
       await this.dispatch(step, false)
     }
 
+    let played = 0
     for (let index = 0; index <= targetIndex; index += 1) {
       if (this.runId !== myRun) return
 
       for (const step of scenario.checkpoints[index]!.steps) {
         if (this.runId !== myRun) return
         await this.dispatch(step, false)
+
+        // Every event is drawn before the next one is handed over (see deliver), and fifty of those with
+        // nothing in between is what React takes for an endless loop - and it stops the panel there.
+        played += 1
+        if (played % BREATH_STEPS === 0) await sleep(0)
       }
     }
   }
