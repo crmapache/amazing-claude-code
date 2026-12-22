@@ -1,6 +1,8 @@
 package io.github.crmapache.amazingclaudecode.claude
 
+import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.crmapache.amazingclaudecode.claude.accounts.AccountsState
 import io.github.crmapache.amazingclaudecode.remote.RemoteLimits
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.buildJsonObject
@@ -42,6 +44,59 @@ class SessionFanOutTest : BasePlatformTestCase() {
         put("kind", "main")
         put("sessionId", sessionId)
         put("title", "")
+    }
+
+    private fun registerAccount(id: String) {
+        val registry = AccountsState.getInstance()
+        registry.remember(AccountsState.Account().apply { this.id = id })
+        Disposer.register(testRootDisposable) { registry.forget(id) }
+    }
+
+    fun testModelCataloguesReplayPerAccountAndRepeatedAnswersStillReachThePanel() {
+        registerAccount("a")
+        registerAccount("b")
+        val hub = hub()
+        val first = """{"type":"models","account":"a","models":[{"value":"opus"}]}"""
+        val second = """{"type":"models","account":"b","models":[{"value":"sonnet"}]}"""
+        val empty = """{"type":"models","account":"a","models":[]}"""
+        hub.broadcastProject(first)
+        hub.broadcastProject(second)
+        hub.broadcastProject(empty)
+
+        val desk = Recorder("catalogues")
+        hub.register(desk)
+        hub.attach(desk.id)
+        assertFalse(first in desk.received)
+        assertTrue(empty in desk.received && second in desk.received)
+        assertEquals(0, hub.modelsFor("a")?.size)
+        assertEquals(1, hub.modelsFor("b")?.size)
+        assertNull(hub.modelsFor("unknown"))
+
+        hub.broadcastProject(second)
+        assertEquals(2, desk.received.count { it == second })
+    }
+
+    fun testForgottenAccountIsNotReplayedOrBroughtBackByALateCatalogue() {
+        registerAccount("gone")
+        val hub = hub()
+        val old = """{"type":"models","account":"gone","models":[{"value":"opus"}]}"""
+        val current = """{"type":"models","account":"","models":[{"value":"sonnet"}]}"""
+        hub.broadcastProject(old)
+        assertNotNull(hub.modelsFor("gone"))
+        AccountsState.getInstance().forget("gone")
+        hub.broadcastProject(current)
+
+        val desk = Recorder("after-forget")
+        hub.register(desk)
+        hub.attach(desk.id)
+        assertTrue(current in desk.received)
+        assertFalse(old in desk.received)
+        assertNull(hub.modelsFor("gone"))
+
+        hub.broadcastProject(old)
+        assertNull(hub.modelsFor("gone"))
+        assertFalse(old in desk.received)
+        assertFalse(old in hub.projectFacts())
     }
 
     fun testEveryoneSeesTheSameMessage() {

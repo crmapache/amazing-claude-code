@@ -3191,6 +3191,7 @@ export const App = () => {
           models={inventories[onThread.agentId]?.models ?? null}
           customModels={customModelsOf(facts, inventories[onThread.agentId]?.customModels, onThread.agentId, onThread.projectKey)}
           model={feed.state.model ?? ''}
+          choice={feed.state.switchedFrom || feed.state.stuckPick ? undefined : feed.state.ownModel}
           effort={feed.state.effort ?? ''}
           mode={feed.state.permissionMode ?? ''}
           fast={fastModeShown(feed.state.fastMode, feed.state.fastReport)}

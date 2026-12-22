@@ -1540,6 +1540,8 @@ export const App = () => {
   const usage = usageOf(usageBook, activeAccount)
   /** And its models: the catalogue belongs to the account, exactly as the figures do. */
   const models = modelBook[activeAccount] ?? null
+  // New chats already use the selected account while a busy tab finishes its move.
+  const startingModels = modelBook[accounts?.current ?? ''] ?? null
   const sessionQueue = panel.queue
   const running = panel.status === 'running'
   /**
@@ -6197,7 +6199,7 @@ export const App = () => {
     // an answer here rather than a blank: it IS what is set, and it is what most of these rows say.
     newChat: {
       model: prefs.newTabModel
-        ? newTabModelOptions(t, models, customModels, prefs.model).find(
+        ? newTabModelOptions(t, startingModels, customModels, prefs.model).find(
             (option) => option.id === prefs.newTabModel,
           )?.label ?? prefs.newTabModel
         : t.newChat.lastUsed,
@@ -7561,11 +7563,10 @@ export const App = () => {
 
         {sideMenu.open && sideMenu.screen === 'newChatModel' ? (
           <ChoiceList
-            // The whole catalogue, hand-added models and all - the same list the MODEL chip offers, so
-            // that what can be worked in can also be started in. What the first entry currently amounts
+            // The starting account's models and the custom ones. What the first entry currently amounts
             // to is said under it: a pin of "as last chosen" that will not name the model is a promise
             // about something unnamed.
-            options={newTabModelOptions(t, models, customModels, prefs.model)}
+            options={newTabModelOptions(t, startingModels, customModels, prefs.model)}
             selected={prefs.newTabModel || LAST_USED}
             onPick={setDefaultModel}
           />

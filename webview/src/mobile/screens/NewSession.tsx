@@ -61,7 +61,7 @@ export const NewSession = ({
 }: NewSessionProps) => {
   const t = useT()
   const asConfigured = asConfiguredOption(t)
-  const [launch, setLaunch] = useState<SessionLaunch>(prefs)
+  const [picks, setPicks] = useState<Partial<SessionLaunch>>({})
 
   // One list at a time. Three lists open at once is six screens of scrolling to reach a button, and the
   // usual visit here changes one of the three - most often none.
@@ -72,6 +72,12 @@ export const NewSession = ({
     { field: 'effort', title: t.mobile.newSession.effort, options: [asConfigured, ...effortOptions(t)] },
     { field: 'mode', title: t.mobile.newSession.mode, options: [asConfigured, ...modeOptions(t)] },
   ]
+
+  // Untouched fields follow the desk. If a choice disappeared, send exactly the fallback shown.
+  const launch = { ...prefs, ...picks }
+  for (const { field, options } of choices) {
+    if (!options.some((option) => option.id === launch[field] && !option.disabled)) launch[field] = ''
+  }
 
   return (
     <>
@@ -117,7 +123,7 @@ export const NewSession = ({
                         className={`${m.choiceOption} ${option.id === launch[field] ? m.choiceOptionPicked : ''}`}
                         disabled={option.disabled}
                         onClick={() => {
-                          setLaunch((current) => ({ ...current, [field]: option.id }))
+                          setPicks((current) => ({ ...current, [field]: option.id }))
                           setOpen(null)
                         }}
                       >

@@ -33,27 +33,33 @@ export const modelCatalogue = (t: Dict): MenuOption[] => [
   { id: 'opusplan', label: t.models.opusplan.label, sub: t.models.opusplan.sub },
 ]
 
-/** An identifier the generation reads out of for certain: "claude-opus-5-6[1m]", "claude-haiku-4-5-20251001". */
-const CLAUDE_MODEL = /^claude-([a-z]+)-\d{1,2}(-\d{1,2})?(-\d{8})?(\[1m\])?$/
+// Only the two Bedrock resources that contain a model ID may follow a proxy path.
+// The last segment of an application profile is opaque even if it looks like an ID.
+const TARGET = /^(?:[a-z0-9_.-]+\/)*(?:arn:aws(?:-[a-z0-9-]+)?:bedrock:[a-z0-9-]+:[0-9]*:(?:inference-profile|foundation-model)\/)?([^/]+)$/i
+const MODEL_ID = /^(?:(?:[a-z0-9_-]+\.)*anthropic\.)?claude-([a-z0-9.-]+?)(?:-\d{8})?(?:-v[1-9]\d*(?::\d+(?::\d+k)?)?)?$/
 
-/**
- * What stands behind a line of the catalogue right now - "Opus 5.6" - or nothing when it cannot be told.
- *
- * Only the CLI knows this, so it is never written into the dictionaries: there it went stale in silence,
- * and the menu offered "Opus 5" while the button under it already said 5.6. An identifier in somebody
- * else's spelling (a proxy, Bedrock, Vertex) gives no generation at all - none is better than a wrong
- * one. Neither does "opusplan": two models stand behind it, whatever the catalogue expands it into.
- */
-const generationOf = (model: ModelInfo): string => {
-  // The whole word, unlike modelFamily: that one looks for a family anywhere in the name.
-  const family = CLAUDE_MODEL.exec(model.resolved)?.[1]
-  const known = family !== 'opusplan' && MODEL_FAMILIES.some((option) => option.id === family)
+/** Strictly for display. Different routes can have the same caption and still require different launch arguments. */
+const generationOf = (model: string): string => {
+  const leaf = TARGET.exec(model.toLowerCase().replace(/\[\d+[km]\]$/, ''))?.[1]
+  if (!leaf) return ''
+  const core =
+    /^claude-(3-5-sonnet)-v2(?:@\d{8})?$/.exec(leaf)?.[1]
+    ?? /^claude-(3-[a-z0-9.-]+)-latest$/.exec(leaf)?.[1]
+    ?? /^claude-([a-z0-9.-]+)@\d{8}$/.exec(leaf)?.[1]
+    ?? MODEL_ID.exec(leaf)?.[1] ?? leaf
+  const current = /^([a-z]+)-([1-9]\d?(?:[.-]\d{1,2})?)$/.exec(core)
+  const legacy = /^(3(?:[.-][57])?|4)-(opus|sonnet|haiku)$/.exec(core)
+  const id = current?.[1] ?? legacy?.[2]
+  const version = current?.[2] ?? legacy?.[1]
+  const label = id === 'mythos' ? 'Mythos' : MODEL_FAMILIES.find((item) => item.id === id)?.label
+  if (!label || !version || id === 'opusplan') return ''
+  return `${label} ${version.replace('-', '.')}${/\[1m\]$/i.test(model) ? ' 1M' : ''}`
+}
 
-  if (model.value === 'opusplan' || !known) {
-    return ''
-  }
-
-  return modelLabel(model.resolved)
+const describeModel = (id: string, resolved: string, sub: string): string => {
+  const caption = id === 'opusplan' ? '' : generationOf(resolved || id)
+  if (!caption || sub.includes(caption.replace(/ 1M$/, ''))) return sub
+  return sub ? `${caption} · ${sub}` : caption
 }
 
 /**
@@ -80,19 +86,18 @@ export const modelOptions = (t: Dict, models: ModelInfo[] | null, custom: string
       ? ours
       : models.map((model) => {
           const known = ours.find((option) => option.id === model.value)
-          const described = known && [generationOf(model), known.sub].filter(Boolean).join(' · ')
 
           return {
             id: model.value,
             label: known?.label ?? (model.label || model.value),
-            sub: described ?? model.description,
+            sub: describeModel(model.value, model.resolved, known?.sub ?? model.description),
             ...(model.disabled ? { tag: t.models.unavailable } : {}),
           }
         })
 
   const added = custom
     .filter((name) => !base.some((option) => option.id === name))
-    .map((name) => ({ id: name, label: name, sub: t.models.custom }))
+    .map((name) => ({ id: name, label: name, sub: describeModel(name, name, t.models.custom) }))
 
   return added.length === 0 ? base : [...base, ...added]
 }
@@ -112,7 +117,7 @@ export const modelOptions = (t: Dict, models: ModelInfo[] | null, custom: string
  */
 const modelKey = (model: string): string => {
   const bare = model.toLowerCase().replace(/\[.*\]$/, '')
-  const family = MODEL_FAMILIES.find((option) => bare.includes(option.id))?.id ?? bare.replace(/^claude-/, '')
+  const family = modelFamily(bare) || bare.replace(/^claude-/, '')
   const version = modelVersion(bare)
 
   return version ? `${family}-${version}` : family
@@ -120,6 +125,9 @@ const modelKey = (model: string): string => {
 
 /** Two names for one and the same model - see modelKey. */
 export const sameModel = (one: string, other: string): boolean => modelKey(one) === modelKey(other)
+
+// A proxy path can contain a family name or its own version (proxy-2.1-prod/claude-opus-4-6).
+const modelId = (model: string) => model.slice(model.lastIndexOf('/') + 1).toLowerCase().replace(/\[.*\]$/, '')
 
 /**
  * The family alone, out of any of the names a model goes by - "fable", "opus" - or nothing when the name
@@ -131,7 +139,7 @@ export const sameModel = (one: string, other: string): boolean => modelKey(one) 
  * most the two have in common, which is what [carriesPick] falls back on.
  */
 export const modelFamily = (model: string): string => {
-  const bare = model.toLowerCase().replace(/\[.*\]$/, '')
+  const bare = modelId(model)
   return MODEL_FAMILIES.find((option) => bare.includes(option.id))?.id ?? ''
 }
 
@@ -583,19 +591,10 @@ const MODEL_FAMILIES: { id: string; label: string }[] = [
   { id: 'haiku', label: 'Haiku' },
 ]
 
-/**
- * The generation out of a full identifier: "claude-opus-4-8" is 4.8, "claude-haiku-4-5-20251001" is 4.5.
- *
- * The dated tail is dropped - a build's date says nothing to anyone reading the bottom line, and it would
- * take up the whole button. Everything up to it is the version, dots instead of the dashes the identifier
- * writes it with.
- *
- * A choice rather than an identifier ("opus", "default", "opusplan") has no version at all, and there is
- * nothing to add to its caption.
- */
+/** For comparing signatures only. A proxy can omit a suffix like -thinking in its answer. */
 const modelVersion = (model: string): string => {
-  const parts = model.toLowerCase().replace(/\[.*\]$/, '').split('-')
-  const numbers = parts.filter((part) => /^\d+$/.test(part) && part.length < 5)
+  const parts = modelId(model).replace(/@\d{8}$/, '').split('-')
+  const numbers = parts.filter((part) => /^\d{1,4}(?:\.\d{1,2})?$/.test(part))
   return numbers.join('.')
 }
 
@@ -613,12 +612,13 @@ const modelVersion = (model: string): string => {
 export const modelLabel = (model?: string): string => {
   if (!model) return DEFAULT_MODEL_LABEL
 
-  const known = MODEL_FAMILIES.find((family) => model.toLowerCase().includes(family.id))
-  const named = known?.label ?? model.replace(/^claude-/, '').replace(/\[.*\]$/, '')
-  const version = known ? modelVersion(model) : ''
-  const base = version ? `${named} ${version}` : named
-
-  return /\[1m\]/i.test(model) ? `${base} 1M` : base
+  const caption = generationOf(model)
+  if (caption) return caption
+  const mark = /\[1m\]$/i.test(model) ? ' 1M' : ''
+  if (/(^|\/)arn:/i.test(model)) return 'ARN' + mark
+  const bare = model.replace(/\[\d+[km]\]$/i, '').replace(/^(?:.*[/.])?claude-/i, '')
+  const family = MODEL_FAMILIES.find((item) => item.id === bare.toLowerCase().split('-')[0])
+  return (family?.label ?? bare) + mark
 }
 
 /** The caption until the model is named either by a choice or by the agent itself. */

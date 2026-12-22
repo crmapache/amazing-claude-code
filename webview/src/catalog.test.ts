@@ -2,6 +2,7 @@ import { LOCALES } from './i18n'
 import { DICTIONARIES } from './i18n/all'
 import { en } from './i18n/en'
 import { ru } from './i18n/ru'
+import { argumentOptions } from './feed/slash'
 import { describe, expect, it } from 'vitest'
 import {
   carriesPick,
@@ -21,6 +22,7 @@ import {
   isModelName,
   modelMenu,
   modelOptions,
+  newTabModelOptions,
   resolvePanelModel,
   modelInForce,
   modeShortLabel,
@@ -167,6 +169,16 @@ describe('the model catalogue', () => {
     expect(subOf('fable', 'claude-fable-5-2')).toBe(`Fable 5.2 · ${en.models.fable.sub}`)
     expect(subOf('haiku', 'claude-haiku-4-5-20251001')).toBe(`Haiku 4.5 · ${en.models.haiku.sub}`)
     expect(subOf('default', 'claude-opus-5-6')).toBe(`Opus 5.6 · ${en.models.default.sub}`)
+    for (const id of [
+      'us.anthropic.claude-opus-4-5-20251101-v1:0',
+      'bedrock/new-region.anthropic.claude-opus-4-5',
+      'vertex_ai/claude-opus-4-5@20251101',
+      'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-4-5-20251101-v1:0',
+    ]) {
+      expect(modelLabel(id)).toBe('Opus 4.5')
+      expect(subOf('opus', id)).toBe(`Opus 4.5 · ${en.models.opus.sub}`)
+    }
+    expect(modelLabel('claude-3-5-sonnet-v2@20241022')).toBe('Sonnet 3.5')
   })
 
   it('names no generation it cannot read for certain', () => {
@@ -178,14 +190,31 @@ describe('the model catalogue', () => {
       'claude-experimental-9',
       'claude-octopus-7',
       'claude-opusplan-5',
-      'claude-opus-4-5@20251101',
-      'us.anthropic.claude-opus-4-5-20251101-v1:0',
+      'claude-opus-4-5@bad',
+      'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123',
     ]
 
     for (const resolved of unreadable) {
       const models = [{ value: 'opus', label: 'Opus', description: 'the CLI’s own line', resolved }]
       expect(modelOptions(en, models)[0]?.sub, resolved).toBe(en.models.opus.sub)
     }
+  })
+
+  it('keeps the route and the supplied words, with one generation in every list', () => {
+    const value = 'anthropic/claude-opus-4.5'
+    const custom = 'arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-4-5-20251101-v1:0'
+    const rows = [{ value, label: 'Team Opus', description: 'Our model', resolved: value }]
+    for (const { id } of LOCALES) {
+      const t = DICTIONARIES[id]
+      const menu = modelMenu(t, rows, [custom], value, undefined)
+      expect(menu.options[0]).toMatchObject({ id: value, label: 'Team Opus', sub: 'Opus 4.5 · Our model' })
+      expect(menu.options[1]).toMatchObject({ id: custom, sub: `Opus 4.5 · ${t.models.custom}` })
+      const descriptions = menu.options.slice(0, 2).map((item) => item.sub)
+      expect(argumentOptions(t, 'model', rows, [custom])?.map((item) => item.hint)).toEqual(descriptions)
+      expect(newTabModelOptions(t, rows, [custom], value).slice(1).map((item) => item.sub)).toEqual(descriptions)
+    }
+    rows[0].description = 'Opus 4.5 · Our model'
+    expect(modelOptions(en, rows)[0]?.sub).toBe(rows[0].description)
   })
 
   it('names no generation for opusplan - two models stand behind it', () => {
@@ -214,7 +243,7 @@ describe('the model catalogue', () => {
       { value: 'opus-legacy', label: 'Opus legacy', resolved: 'claude-opus-4', description: 'Something only the CLI knows' },
     ]
 
-    expect(modelOptions(ru, models)[0]?.sub).toBe('Something only the CLI knows')
+    expect(modelOptions(ru, models)[0]?.sub).toBe('Opus 4 · Something only the CLI knows')
     expect(modelOptions(ru, models)[0]?.label).toBe('Opus legacy')
   })
 
@@ -418,6 +447,12 @@ describe('the model caption in the bottom row', () => {
 
   it('mentions a million-token window separately - the family name does not tell that', () => {
     expect(modelLabel('claude-opus-5[1m]')).toBe('Opus 5 1M')
+  })
+
+  it('keeps the explicit window but hides the account on an opaque Bedrock ARN', () => {
+    const profile = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/range7'
+    expect(modelLabel(profile)).toBe('ARN')
+    expect(modelLabel(profile + '[1m]')).toBe('ARN 1M')
   })
 
   it('shows an unfamiliar model as it is, without a prefix or a suffix', () => {
