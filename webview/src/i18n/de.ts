@@ -763,7 +763,7 @@ export const de: Dict = {
   keys: {
     note: 'Die Tasten wirken, solange der Fokus im Panel liegt. Die Tab-Tasten sind die, mit denen du in deiner IDE-Tastenbelegung Editor-Tabs wechselst und schließt.',
     notSet: 'Nicht belegt',
-    keymapNote: 'Die Tab-Tasten, Einreihen und das Öffnen des Panels sind IDE-Aktionen - neu belegen kannst du sie unter Settings | Keymap.',
+    keymapNote: 'Die Tasten für Tabs, Einreihen, deine Nachrichten und das Öffnen des Panels sind IDE-Aktionen - neu belegen kannst du sie unter Settings | Keymap.',
     openKeymap: 'In Keymap ändern',
     groups: { tabs: 'Tabs', message: 'Nachrichtenfeld', agent: 'Agent', panel: 'Panel' },
     rows: {
@@ -800,6 +800,11 @@ export const de: Dict = {
       forkWhen: 'mit markiertem Text im Verlauf',
       terminal: 'Im Terminal fortsetzen',
       terminalWhen: 'eine IDE-Aktion, ohne Taste, bis du eine zuweist',
+      previousPrompt: 'Deine vorige Nachricht',
+      nextPrompt: 'Deine nächste Nachricht',
+      firstPrompt: 'Deine erste Nachricht',
+      firstPromptWhen: 'unter den geladenen',
+      toBottom: 'Ende des Gesprächs',
     },
   },
 
@@ -1179,6 +1184,9 @@ export const de: Dict = {
     },
     jumpToLatest: 'Zur neuesten Nachricht',
     timeline: 'Zeitleiste des Gesprächs',
+    timelineEarlier: 'Frühere Nachrichten',
+    timelineLater: 'Spätere Nachrichten',
+    timelineLoading: 'Wird geladen…',
     copyBlock: 'Diesen Block kopieren',
     copyReply: 'Die ganze Antwort kopieren',
     moreActions: 'Mehr',

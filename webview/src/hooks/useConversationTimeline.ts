@@ -28,6 +28,24 @@ export interface TimelinePlace {
   active: number
 }
 
+/** The feed's scroll, as the timeline sees and moves it - see Feed, which it belongs to. */
+export interface FeedScroll {
+  view: RefObject<HTMLElement | null>
+  /** Brings a prompt's row to the reading line, or as near to it as the feed scrolls. */
+  bring: (row: HTMLElement, last: boolean) => void
+  /** Set for as long as the feed stands where [bring] left it. */
+  parked: RefObject<ParkedFeed | undefined>
+  /** The offset the feed last gave itself to keep the reading in place under something added above it. */
+  shifted: RefObject<number | undefined>
+}
+
+/** Where the feed was left by a prompt being gone to. */
+export interface ParkedFeed {
+  top: number
+  /** That was the feed's end: it could not be scrolled any further. */
+  atEnd: boolean
+}
+
 /**
  * Where the reading stands on the timeline, or undefined until it has been measured.
  *
@@ -37,13 +55,17 @@ export interface TimelinePlace {
  *
  * What is kept is the prompt's name and not its place in the list: a page of earlier messages moves every place,
  * and the wrong number would stand on screen until the next measurement.
+ *
+ * A prompt gone to stays the active one for as long as the feed stands where that left it. Several short messages
+ * on the last screen cannot all reach the reading line, and each of them still has to be reachable.
  */
 export const useTimelinePlace = (
-  view: RefObject<HTMLElement | null>,
+  { view, bring, parked, shifted }: FeedScroll,
   prompts: readonly TimelinePrompt[],
   pinsHeight: number,
-  onScrolled: () => void,
-): { place: TimelinePlace | undefined; measure: () => void } => {
+  /** The feed has scrolled, [byHand] or by something that leaves the reading where it was. */
+  onScrolled: (byHand: boolean) => void,
+): { place: TimelinePlace | undefined; measure: () => void; current: () => number; go: (index: number) => void } => {
   const [read, setRead] = useState<{ height: number; id?: string } | undefined>(undefined)
 
   /** The prompts' own rows, found once per list of them: a walk of the feed on every scroll is what this saves. */
@@ -52,6 +74,11 @@ export const useTimelinePlace = (
   const scrolled = useRef(false)
   const wasAtBottom = useRef(true)
 
+  /** The prompt gone to, while it holds - see above. */
+  const aimed = useRef<string | undefined>(undefined)
+  /** The active prompt without waiting for a render: two notches of the wheel may come within one. */
+  const latest = useRef<string | undefined>(undefined)
+
   const look = useRef<() => void>(() => {})
   look.current = () => {
     const element = view.current
@@ -59,7 +86,10 @@ export const useTimelinePlace = (
 
     const atBottom = isAtBottom(element)
     // A feed following an answer being printed scrolls all the time, and nobody has scrolled it.
-    if (scrolled.current && !(atBottom && wasAtBottom.current)) onScrolled()
+    if (scrolled.current && !(atBottom && wasAtBottom.current)) {
+      const kept = shifted.current !== undefined && Math.abs(element.scrollTop - shifted.current) < 1
+      onScrolled(!parked.current && !kept)
+    }
     scrolled.current = false
     wasAtBottom.current = atBottom
 
@@ -71,7 +101,9 @@ export const useTimelinePlace = (
       atTop: element.scrollTop <= 1,
       atBottom,
     })
-    const id = at === undefined ? undefined : prompts[at].item.id
+    if (!parked.current || !prompts.some((prompt) => prompt.item.id === aimed.current)) aimed.current = undefined
+    const id = aimed.current ?? (at === undefined ? undefined : prompts[at].item.id)
+    latest.current = id
 
     setRead((before) => (before && before.height === height && before.id === id ? before : { height, id }))
   }
@@ -116,7 +148,27 @@ export const useTimelinePlace = (
     return { height: read.height, active: at < 0 ? prompts.length - 1 : at }
   }, [read, prompts])
 
-  return { place, measure }
+  const current = (): number => {
+    const at = prompts.findIndex((prompt) => prompt.item.id === latest.current)
+    return at < 0 ? prompts.length - 1 : at
+  }
+
+  const go = (index: number) => {
+    const element = view.current
+    if (!element) return
+
+    rows.current ??= rowsOf(element, prompts)
+    const row = rows.current[index]
+    if (!row) return
+
+    bring(row, index === prompts.length - 1)
+    const { id } = prompts[index].item
+    aimed.current = id
+    latest.current = id
+    setRead((before) => before && { ...before, id })
+  }
+
+  return { place, measure, current, go }
 }
 
 /** The row of every prompt, each at its prompt's own place in the list. */
@@ -127,7 +179,7 @@ const rowsOf = (element: HTMLElement, prompts: readonly TimelinePrompt[]): (HTML
 }
 
 export interface TimelineHover {
-  /** The prompt under the pointer, on the rail or in the summary. */
+  /** The prompt under the pointer, on the rail or in the summary - or the chevron, by the way it leads. */
   hot: string | undefined
   /** Whether the summary is open. */
   open: boolean
@@ -163,10 +215,12 @@ export const useTimelineHover = (): TimelineHover => {
     if (event.clientX === last.current.x && event.clientY === last.current.y) return
     last.current = { x: event.clientX, y: event.clientY }
 
-    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt]') : null
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
     if (!row) return
 
-    setHot(row.dataset.prompt)
+    setHot(row.dataset.prompt ?? row.dataset.step)
+    // Not from a chevron: it is pressed again and again, and the summary would open under the hand in between.
+    if (row.dataset.prompt === undefined) return
     timer.current ??= window.setTimeout(() => setOpen(true), OPEN_MS)
   }, [])
 

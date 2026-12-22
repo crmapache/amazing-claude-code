@@ -3,12 +3,14 @@ import {
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type Ref,
 } from 'react'
 import { beginsMidway, drawnInFeed, openThought, spokenAnswer } from '../feed/build'
 import { copiedText } from '../feed/copy'
@@ -17,12 +19,13 @@ import { PIN_LIMIT, isPinned, pinnedRows, type SavedPin } from '../feed/pins'
 import { isAtBottom, placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
 import { matchSpans } from '../feed/searchText'
 import { agentsWaiting, askerOf } from '../feed/streamStatus'
+import { READING_LINE } from '../feed/timeline'
 import { mathVersion, subscribeMath } from '../math'
 import type { PaintedTerm } from '../protocol'
 import type { FeedItem, FeedRowItem, ToolItem, UserItem } from '../feed/types'
 import type { PanelState } from '../feed/panelState'
 import type { CardState } from '../hooks/useCardState'
-import { useTimelinePrompts } from '../hooks/useConversationTimeline'
+import { useTimelinePrompts, type FeedScroll, type ParkedFeed } from '../hooks/useConversationTimeline'
 import { ConversationTimeline, type TimelineHandle } from './ConversationTimeline'
 import s from './feed.module.css'
 import { BashCard } from './items/BashCard'
@@ -227,11 +230,17 @@ interface FeedProps {
    */
   onActions?: (item: FeedItem) => void
   /**
-   * Whether the feed has its timeline, a dot per message of the person down its left (see
+   * Whether the feed shows its timeline, a dot per message of the person down its left (see
    * ConversationTimeline). The panel's own feed alone: an agent's log and a scenario's step hold no
    * conversation to find one's way through, and a phone has no room for the strip.
    */
   timeline?: boolean
+  /** The panel's keys that walk the conversation - see FeedNavigation. */
+  navigation?: Ref<FeedNavigation>
+  /** A page asked for with [onLoadEarlier] is on its way. */
+  loadingEarlier?: boolean
+  /** The timeline has taken the feed somewhere: a jump of another kind still under way is off. */
+  onNavigate?: () => void
   /** How many of the person's messages stand above the first loaded one - see promptsBefore in feed/build. */
   promptsBefore?: number
   /**
@@ -241,6 +250,15 @@ interface FeedProps {
   carryOn?: PanelState['carryOn']
   /** "Don't carry on" - without it the row only tells (a screen that cannot answer the IDE). */
   onCancelCarryOn?: () => void
+}
+
+/** Walking the conversation from outside the feed: what the panel's own keys ask for (see PanelKeys.kt). */
+export interface FeedNavigation {
+  /** That many of the person's messages down, or up when negative. */
+  step: (by: number) => void
+  /** The first message that is loaded. */
+  first: () => void
+  bottom: () => void
 }
 
 export const Feed = ({
@@ -276,7 +294,10 @@ export const Feed = ({
   onFindPin,
   onPin,
   onActions,
-  timeline = false,
+  timeline,
+  navigation,
+  loadingEarlier = false,
+  onNavigate,
   promptsBefore,
   carryOn,
   onCancelCarryOn,
@@ -395,6 +416,23 @@ export const Feed = ({
   const [stuck, setStuck] = useState(true)
 
   /**
+   * Where the timeline has left the feed, for as long as it stands there - see [bringPrompt].
+   *
+   * The feed may well be at its end then, and does not stick to it: a message on the last screen has been gone to
+   * on purpose, and an answer printing below would drag it away with the very next word.
+   */
+  const parked = useRef<ParkedFeed | undefined>(undefined)
+  /** The offset the feed last gave itself to keep the reading in place - see [shiftTo]. */
+  const shifted = useRef<number | undefined>(undefined)
+
+  /** Scrolls by what was added above the reading, which leaves it where it was - and the timeline's place with it. */
+  const shiftTo = useCallback((element: HTMLElement, top: number) => {
+    element.scrollTop = top
+    shifted.current = element.scrollTop
+    if (parked.current) parked.current = { ...parked.current, top: element.scrollTop }
+  }, [])
+
+  /**
    * The row a person last pressed something in, and where it stood at that moment.
    *
    * Written on every press inside the feed and used only by the one below: a press is not by itself a
@@ -445,6 +483,7 @@ export const Feed = ({
         // whether it still sticks: unfolding at the very bottom leaves it there, unfolding higher up does
         // not.
         element.scrollTop += holding.row.getBoundingClientRect().top - holding.top
+        parked.current = undefined
         const atBottom = isAtBottom(element)
         stick.current = atBottom
         setStuck(atBottom)
@@ -454,6 +493,11 @@ export const Feed = ({
 
     if (stick.current) {
       element.scrollTop = element.scrollHeight
+      return
+    }
+
+    if (parked.current) {
+      setStuck(isAtBottom(element))
       return
     }
 
@@ -567,7 +611,7 @@ export const Feed = ({
 
     const pages = earlierPages ?? 0
     if (pages !== measured.current.pages && !stick.current) {
-      element.scrollTop = measured.current.top + (element.scrollHeight - measured.current.height)
+      shiftTo(element, measured.current.top + (element.scrollHeight - measured.current.height))
     }
 
     measured.current = { pages, height: element.scrollHeight, top: element.scrollTop }
@@ -607,6 +651,8 @@ export const Feed = ({
     // (see [holdPressed]): left standing, the pin would pull the feed back out of the bottom on the
     // next growth of any card.
     held.current = null
+    parked.current = undefined
+    timelineRef.current?.giveUp()
     stick.current = true
     setStuck(true)
     element.scrollTop = element.scrollHeight
@@ -675,6 +721,8 @@ export const Feed = ({
     // The same reason as in [jumpToBottom]: a jump asked for by hand outranks any pinned row, including
     // the one this feed restored itself to a moment ago.
     held.current = null
+    parked.current = undefined
+    timelineRef.current?.giveUp()
     stick.current = false
     setStuck(false)
     element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight * 0.3
@@ -840,8 +888,53 @@ export const Feed = ({
     padded.current = pinsHeight
     if (!element || before === undefined || before === pinsHeight || stick.current) return
 
-    element.scrollTop += pinsHeight - before
-  }, [pinsHeight])
+    shiftTo(element, element.scrollTop + pinsHeight - before)
+  }, [pinsHeight, shiftTo])
+
+  /**
+   * Take the feed to a message picked on the timeline: its top on the reading line, the very one the timeline
+   * finds the message being read by (see activePrompt).
+   *
+   * It goes on sticking to the bottom only for the last message - see [parked] for the others.
+   */
+  const bringPrompt = useCallback(
+    (row: HTMLElement, last: boolean) => {
+      const element = view.current
+      if (!element) return
+
+      // The same reason as in [jumpToBottom].
+      held.current = null
+      const line = pinsHeight + (element.clientHeight - pinsHeight) * READING_LINE
+      element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - line
+
+      const atBottom = isAtBottom(element)
+      stick.current = last && atBottom
+      parked.current = stick.current ? undefined : { top: element.scrollTop, atEnd: atBottom }
+      setStuck(atBottom)
+      onNavigate?.()
+    },
+    [pinsHeight, onNavigate],
+  )
+  const timelineScroll = useMemo<FeedScroll>(() => ({ view, bring: bringPrompt, parked, shifted }), [bringPrompt])
+
+  useImperativeHandle(navigation, () => ({
+    step: (by) => timelineRef.current?.step(by),
+    first: () => timelineRef.current?.first(),
+    bottom: jumpToBottom,
+  }))
+
+  /**
+   * A message sent from the last screen is followed, as it is by anybody standing at the end: having picked a
+   * message there on the timeline is no reason for one's own next one to appear out of sight.
+   */
+  const lastSaid = prompts.at(-1)?.item.id
+
+  useLayoutEffect(() => {
+    if (!parked.current?.atEnd) return
+    parked.current = undefined
+    stick.current = true
+    toBottom()
+  }, [lastSaid, toBottom])
 
   /**
    * The pinned messages, resolved against what stands in the feed right now (see pinnedRows).
@@ -887,7 +980,9 @@ export const Feed = ({
         onScroll={(event) => {
           const element = event.currentTarget
           const atBottom = isAtBottom(element)
-          stick.current = atBottom
+          // Any scroll away from where the timeline left the feed is somebody reading on.
+          if (parked.current && Math.abs(element.scrollTop - parked.current.top) >= 1) parked.current = undefined
+          stick.current = atBottom && !parked.current
           setStuck(atBottom)
           // Where the reading is, measured when it moves rather than when React happens to look: setStuck
           // bails out once the answer stops changing, and every scroll after the first would leave the
@@ -961,14 +1056,17 @@ export const Feed = ({
 
       </main>
 
-      {timeline ? (
+      {timeline !== undefined ? (
         <ConversationTimeline
           ref={timelineRef}
-          view={view}
+          shown={timeline}
+          scroll={timelineScroll}
           prompts={prompts}
           before={promptsBefore}
           midway={beginsMidway(items)}
           pinsHeight={pinsHeight}
+          onLoadEarlier={onLoadEarlier}
+          loading={loadingEarlier}
         />
       ) : null}
 

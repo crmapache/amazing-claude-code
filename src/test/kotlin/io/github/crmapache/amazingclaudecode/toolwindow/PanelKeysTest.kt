@@ -35,6 +35,10 @@ class PanelKeysTest {
             PanelKeys.Command.REOPEN_TAB to ReopenTabAction::class,
             PanelKeys.Command.QUEUE to QueueMessageAction::class,
             PanelKeys.Command.TERMINAL to ContinueInTerminalAction::class,
+            PanelKeys.Command.PREVIOUS_PROMPT to PreviousPromptAction::class,
+            PanelKeys.Command.NEXT_PROMPT to NextPromptAction::class,
+            PanelKeys.Command.FIRST_PROMPT to FirstPromptAction::class,
+            PanelKeys.Command.TO_BOTTOM to ToBottomAction::class,
         )
 
         assertEquals(PanelKeys.Command.entries.toSet(), expected.keys)

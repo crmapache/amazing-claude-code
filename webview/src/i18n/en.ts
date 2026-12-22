@@ -1032,7 +1032,7 @@ export const en = {
   keys: {
     note: 'The keys work while the focus is in the panel. The tab keys are the ones that switch and close editor tabs in your IDE keymap.',
     notSet: 'Not set',
-    keymapNote: 'The tab keys, Queue and opening the panel are IDE actions - rebind them in Settings | Keymap.',
+    keymapNote: 'The keys for tabs, Queue, your messages and opening the panel are IDE actions - rebind them in Settings | Keymap.',
     openKeymap: 'Change in Keymap',
     groups: { tabs: 'Tabs', message: 'Message field', agent: 'Agent', panel: 'Panel' },
     rows: {
@@ -1069,6 +1069,11 @@ export const en = {
       forkWhen: 'with text selected in the feed',
       terminal: 'Continue in terminal',
       terminalWhen: 'an IDE action, unbound until you bind it',
+      previousPrompt: 'Your previous message',
+      nextPrompt: 'Your next message',
+      firstPrompt: 'Your first message',
+      firstPromptWhen: 'among those loaded',
+      toBottom: 'Bottom of the conversation',
     },
   },
 
@@ -1506,6 +1511,10 @@ export const en = {
     jumpToLatest: 'Jump to latest',
     /** The name of the strip of dots, for whoever hears the panel rather than sees it. */
     timeline: 'Conversation timeline',
+    /** At the chevrons of that strip, for what stands beyond it. */
+    timelineEarlier: 'Earlier messages',
+    timelineLater: 'Later messages',
+    timelineLoading: 'Loading…',
     copyBlock: 'Copy this block',
     copyReply: 'Copy the whole reply',
     /** The three dots on a card, which open everything else it can do - the phone's sheet, or the desk's menu. */

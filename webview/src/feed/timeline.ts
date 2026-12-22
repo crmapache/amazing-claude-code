@@ -89,6 +89,59 @@ export const timelineWindow = (count: number, capacity: number, active: number):
   return { start, end: start + size }
 }
 
+/** What one press of a chevron walks: half of what is on screen, so that the eye keeps a part of it to hold on to. */
+export const chevronStep = (capacity: number): number => Math.max(1, Math.floor(capacity / 2))
+
+/** A walk past the first loaded prompt, waiting for the page it asked for. */
+export interface TimelineWait {
+  /** The first loaded prompt at the moment of asking. */
+  first: string
+  /** How many prompts above it the walk was going to. */
+  short: number
+}
+
+/**
+ * Where a walk past the loaded part ends once its page is here, as an index into the prompts there are now.
+ *
+ * The oldest one that arrived when the page fell short: one gesture asks for one page, and never loads its way
+ * down to where it was aimed. Undefined when the page brought no prompt at all, or the conversation is not the one
+ * that was asked about any more - the reading then stays where it is.
+ */
+export const landing = (prompts: readonly TimelinePrompt[], { first, short }: TimelineWait): number | undefined => {
+  const added = prompts.findIndex((prompt) => prompt.item.id === first)
+  return added > 0 ? Math.max(0, added - short) : undefined
+}
+
+/** What the wheel has turned so far without a step coming of it, and when the last step was. */
+export interface WheelTurn {
+  turned: number
+  steppedAt: number
+}
+
+/**
+ * How far the wheel turns for one prompt, in pixels. Meant to be under what one notch of a mouse gives, so that a
+ * notch is always a step by itself; a trackpad gets there in several small movements.
+ */
+const WHEEL_STEP_PX = 40
+
+/** Steps come no closer together than this: a flick on a trackpad goes on by itself long after the hand is gone. */
+const WHEEL_PAUSE_MS = 80
+
+/**
+ * The wheel over the timeline, one event of it: the direction to step in, or 0.
+ *
+ * One event is one step at most, whatever its size, and what is left of it is dropped rather than saved: a notch is
+ * 100 pixels on one machine and 120 on another, and a remainder would add up to a prompt nobody asked for.
+ */
+export const turnWheel = (turn: WheelTurn, delta: number, now: number): { turn: WheelTurn; step: -1 | 0 | 1 } => {
+  if (now - turn.steppedAt < WHEEL_PAUSE_MS) return { turn: { ...turn, turned: 0 }, step: 0 }
+
+  const turned = delta * turn.turned < 0 ? delta : turn.turned + delta
+  if (Math.abs(turned) < WHEEL_STEP_PX) return { turn: { ...turn, turned }, step: 0 }
+
+  return { turn: { turned: 0, steppedAt: now }, step: turned < 0 ? -1 : 1 }
+}
+
 /** How far down the visible part of the feed the line stands that a message has to reach to be the one read. */
 export const READING_LINE = 0.33
 

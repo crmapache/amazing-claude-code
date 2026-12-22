@@ -3357,7 +3357,7 @@ export type VoiceHotkeyGlyph = '' | 'option' | 'command' | 'win' | 'mouse' | 'le
  * The panel's own keys (see PanelKeys.kt): the IDE's actions, named the way the page is told about them.
  * The ids are the wire's - the Kotlin enum spells them the same.
  */
-export type PanelKeyCommand = 'nextTab' | 'previousTab' | 'newTab' | 'closeTab' | 'reopenTab' | 'queue' | 'terminal'
+export type PanelKeyCommand = 'nextTab' | 'previousTab' | 'newTab' | 'closeTab' | 'reopenTab' | 'queue' | 'terminal' | 'previousPrompt' | 'nextPrompt' | 'firstPrompt' | 'toBottom'
 
 /**
  * Every key the IDE names for the page: the commands above, and the IDE's own action that brings the panel

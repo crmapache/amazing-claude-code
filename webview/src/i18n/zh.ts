@@ -756,7 +756,7 @@ export const zh: Dict = {
   keys: {
     note: '焦点在面板中时这些键才起作用。切换标签页的键与 IDE 键位映射中切换、关闭编辑器标签页的键相同。',
     notSet: '未设置',
-    keymapNote: '标签页的键、排队和打开面板是 IDE 操作 - 可在 Settings | Keymap 中重新设置。',
+    keymapNote: '标签页的键、排队、我的消息跳转和打开面板是 IDE 操作 - 可在 Settings | Keymap 中重新设置。',
     openKeymap: '在 Keymap 中修改',
     groups: { tabs: '标签页', message: '消息输入框', agent: '智能体', panel: '面板' },
     rows: {
@@ -793,6 +793,11 @@ export const zh: Dict = {
       forkWhen: '在消息流中选中文本时',
       terminal: '在终端中继续',
       terminalWhen: 'IDE 操作，指定前没有快捷键',
+      previousPrompt: '我的上一条消息',
+      nextPrompt: '我的下一条消息',
+      firstPrompt: '我的第一条消息',
+      firstPromptWhen: '已加载的消息中',
+      toBottom: '到对话底部',
     },
   },
 
@@ -1169,6 +1174,9 @@ export const zh: Dict = {
     },
     jumpToLatest: '回到最新',
     timeline: '对话时间线',
+    timelineEarlier: '更早的消息',
+    timelineLater: '更晚的消息',
+    timelineLoading: '加载中…',
     copyBlock: '复制这段代码',
     copyReply: '复制整条回复',
     moreActions: '更多',

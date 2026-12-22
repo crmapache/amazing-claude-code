@@ -1383,6 +1383,10 @@ const PANEL_KEYS = ((): {
         closeTab: [[cmd, cap('W')]],
         reopenTab: [[cap('Shift'), cmd, cap('T')]],
         queue: [[alt, enter]],
+        previousPrompt: [[alt, cap('', 'up')]],
+        nextPrompt: [[alt, cap('', 'down')]],
+        firstPrompt: [],
+        toBottom: [],
         openPanel: [],
       },
       press: (event) => {
@@ -1392,6 +1396,8 @@ const PANEL_KEYS = ((): {
         if (event.metaKey && event.shiftKey && event.code === 'KeyT') return 'reopenTab'
         if (event.metaKey && !event.shiftKey && event.code === 'KeyW') return 'closeTab'
         if (event.altKey && event.key === 'Enter') return 'queue'
+        if (event.altKey && event.key === 'ArrowUp') return 'previousPrompt'
+        if (event.altKey && event.key === 'ArrowDown') return 'nextPrompt'
         return null
       },
     }
@@ -1405,6 +1411,10 @@ const PANEL_KEYS = ((): {
       closeTab: [[cap('Ctrl'), cap('F4')]],
       reopenTab: [[cap('Ctrl'), cap('Shift'), cap('T')]],
       queue: [[alt, enter]],
+      previousPrompt: [[alt, cap('', 'up')]],
+      nextPrompt: [[alt, cap('', 'down')]],
+      firstPrompt: [],
+      toBottom: [],
       openPanel: [],
     },
     press: (event) => {
@@ -1414,6 +1424,8 @@ const PANEL_KEYS = ((): {
       if (event.ctrlKey && event.shiftKey && event.code === 'KeyT') return 'reopenTab'
       if (event.ctrlKey && event.key === 'F4') return 'closeTab'
       if (event.altKey && event.key === 'Enter') return 'queue'
+      if (event.altKey && event.key === 'ArrowUp') return 'previousPrompt'
+      if (event.altKey && event.key === 'ArrowDown') return 'nextPrompt'
       return null
     },
   }

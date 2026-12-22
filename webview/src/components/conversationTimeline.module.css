@@ -119,6 +119,33 @@
   }
 }
 
+.chevron {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--acc-timeline-gutter);
+  height: var(--row);
+  color: var(--acc-fg-faint);
+  pointer-events: auto;
+}
+
+.chevronHot {
+  color: var(--acc-fg);
+}
+
+/* Only a wait long enough to be noticed: most pages are here before the delay is over. */
+.chevronWaiting {
+  animation: acc-chevron-wait 1.2s ease-in-out 300ms infinite;
+}
+
+@keyframes acc-chevron-wait {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 /*
  * The summary: a line per dot, each at its dot's height. No border and no padding of its own above or below - either
  * would push the lines off the dots - so the outline is a shadow.
@@ -164,6 +191,14 @@
   background: var(--acc-accent-20);
 }
 
+.lineStep {
+  color: var(--acc-fg-faint);
+}
+
+.lineStep.lineHot {
+  color: var(--acc-fg);
+}
+
 .place {
   flex: none;
   font: 600 11px/1 var(--acc-mono);
@@ -205,7 +240,8 @@
     transition: none;
   }
 
-  .number {
+  .number,
+  .chevronWaiting {
     animation: none;
   }
 }

@@ -1,10 +1,33 @@
-import { memo, useEffect, useImperativeHandle, useMemo, useState, type CSSProperties, type Ref, type RefObject } from 'react'
-import { promptExcerpt, timelineCapacity, timelineWindow, type TimelinePrompt, type TimelineWindow } from '../feed/timeline'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type Ref,
+  type WheelEvent,
+} from 'react'
+import {
+  chevronStep,
+  landing,
+  promptExcerpt,
+  timelineCapacity,
+  timelineWindow,
+  turnWheel,
+  type TimelinePrompt,
+  type TimelineWait,
+  type TimelineWindow,
+} from '../feed/timeline'
 import type { UserItem } from '../feed/types'
-import { useTimelineHover, useTimelinePlace } from '../hooks/useConversationTimeline'
+import { useTimelineHover, useTimelinePlace, type FeedScroll } from '../hooks/useConversationTimeline'
 import { useT } from '../i18n'
 import s from './conversationTimeline.module.css'
 import { PinIcon } from './items/PinButton'
+import { pastMenu } from './Menu'
 
 /** The height of a dot's row, and of the line standing for it in the summary: the two share one geometry. */
 const ROW_PX = 30
@@ -19,12 +42,19 @@ const SLIDE_MS = 180
 export interface TimelineHandle {
   /** Something in the feed changed its size, and the prompt being read may be another one now. */
   measure: () => void
+  /** That many prompts down the conversation, or up it when negative. */
+  step: (by: number) => void
+  /** The first prompt that is loaded. */
+  first: () => void
+  /** Somebody has gone elsewhere: a page still on its way no longer takes the feed anywhere. */
+  giveUp: () => void
 }
 
 interface ConversationTimelineProps {
   ref?: Ref<TimelineHandle>
-  /** The feed's own scroller. */
-  view: RefObject<HTMLElement | null>
+  /** Drawn or not. The keys walk the prompts either way: what the setting hides is the strip. */
+  shown: boolean
+  scroll: FeedScroll
   /** The loaded prompts - see useTimelinePrompts, which keeps the array the same while nothing about them changes. */
   prompts: readonly TimelinePrompt[]
   /** How many prompts stand above the first loaded one, or undefined when nobody counted - see promptsBefore. */
@@ -33,6 +63,10 @@ interface ConversationTimelineProps {
   midway: boolean
   /** The height of the pinned strip, which lies over the top of the feed. */
   pinsHeight: number
+  /** Asks for the page above what is loaded - absent while there is none to ask for, or one is on its way. */
+  onLoadEarlier?: () => void
+  /** A page is on its way, whoever asked for it. */
+  loading: boolean
 }
 
 /**
@@ -42,14 +76,84 @@ interface ConversationTimelineProps {
  * It lies in the gutter the feed keeps for it from the very first moment (see .withTimeline in feed.module.css),
  * so that nothing appearing here ever changes the width of a card.
  *
+ * A click goes to a prompt and the wheel walks them one by one. Only a walk past the first loaded prompt fetches the
+ * page above, one page per gesture: coming near the edge fetches nothing.
+ *
  * memo: the feed is drawn again on every piece of an answer being printed, and nothing here changes with it.
  */
 export const ConversationTimeline = memo(
-  ({ ref, view, prompts, before, midway, pinsHeight }: ConversationTimelineProps) => {
+  ({ ref, shown, scroll, prompts, before, midway, pinsHeight, onLoadEarlier, loading }: ConversationTimelineProps) => {
     const t = useT()
     const { hot, open, rest, onPointerMove } = useTimelineHover()
-    const { place, measure } = useTimelinePlace(view, prompts, pinsHeight, rest)
-    useImperativeHandle(ref, () => ({ measure }), [measure])
+
+    /** The walk waiting for its page. In a ref, because the next notch may come before the next render. */
+    const wait = useRef<TimelineWait | undefined>(undefined)
+    const [waiting, setWaiting] = useState(false)
+
+    const giveUp = useCallback(() => {
+      wait.current = undefined
+      setWaiting(false)
+    }, [])
+
+    const onScrolled = useCallback(
+      (byHand: boolean) => {
+        rest()
+        if (byHand) giveUp()
+      },
+      [rest, giveUp],
+    )
+    const { place, measure, current, go } = useTimelinePlace(scroll, prompts, pinsHeight, onScrolled)
+
+    /** Whether there is a page above to wait for: one that can be asked for, or one already asked for. */
+    const loadable = midway && (loading || onLoadEarlier !== undefined)
+
+    const goTo = (index: number) => {
+      giveUp()
+      go(index)
+    }
+
+    const step = (by: number) => {
+      rest()
+      if (prompts.length === 0) return
+      // The same way again while its page is on its way: that walk is already being made.
+      if (by < 0 && wait.current) return
+
+      const from = current()
+      const target = from + by
+      if (target < 0 && loadable) {
+        wait.current = { first: prompts[0].item.id, short: -target }
+        setWaiting(true)
+        onLoadEarlier?.()
+        return
+      }
+
+      giveUp()
+      // Down from the last prompt leads nowhere: its own top is above whoever is reading the answer to it.
+      if (by > 0 && from === prompts.length - 1) return
+      go(Math.min(Math.max(target, 0), prompts.length - 1))
+    }
+
+    // The request is over, whatever came of it - a page, several, nothing, no answer at all.
+    useEffect(() => {
+      if (loading || !wait.current) return
+      const index = landing(prompts, wait.current)
+      giveUp()
+      if (index !== undefined) go(index)
+      // Only the end of the request: the prompts of the pages in between are not where it stops.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading])
+
+    useImperativeHandle(ref, () => ({ measure, step, first: () => goTo(0), giveUp }))
+
+    const wheel = useRef({ turned: 0, steppedAt: 0 })
+    const onWheel = (event: WheelEvent) => {
+      // With Ctrl it is the zoom's, and a pinch on a trackpad arrives as the same thing.
+      if (event.ctrlKey) return
+      rest()
+      const { turn, step: way } = turnWheel(wheel.current, event.deltaY, event.timeStamp)
+      wheel.current = turn
+      if (way !== 0) step(way)
+    }
 
     const count = prompts.length
     const active = place?.active ?? 0
@@ -57,17 +161,33 @@ export const ConversationTimeline = memo(
     const { start, end } = timelineWindow(count, capacity, active)
     const { slides, from, to } = useSlide({ start, end }, place ? `${prompts[0].item.id}:${capacity}` : '')
 
-    if (!place || start === end) return null
+    if (!shown || !place || start === end) return null
 
     const numberOf = (index: number): number | undefined => (before === undefined ? undefined : before + index + 1)
 
     const goesOnAbove = midway || start > 0
     const goesOnBelow = end < count
+    // A beginning that is no longer kept is above all the same, but there is nowhere for a chevron to lead.
+    const leadsAbove = start > 0 || loadable
     // The row kept under the dots for the chevron - see timelineCapacity.
     const bottom = EDGE_PX + (goesOnAbove || goesOnBelow ? ROW_PX : 0)
     // The axis runs from dot to dot, and on to the edge where the conversation does. A single dot has nothing to
     // run to, and keeps a piece of it the height of its row.
     const inset = count === 1 ? 0 : ROW_PX / 2
+    // The line for the chevron above stands over the others only when they reach up to it.
+    const lineAbove = leadsAbove && end - start === capacity
+
+    const onClick = (event: MouseEvent) => {
+      rest()
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
+      if (!row) return
+      if (row.dataset.step) {
+        step(Number(row.dataset.step) * chevronStep(capacity))
+        return
+      }
+      const index = prompts.findIndex((prompt) => prompt.item.id === row.dataset.prompt)
+      if (index >= 0) goTo(index)
+    }
 
     return (
       <nav
@@ -76,9 +196,18 @@ export const ConversationTimeline = memo(
         style={{ top: pinsHeight, ['--row']: `${ROW_PX}px` } as CSSProperties}
         onPointerMove={onPointerMove}
         onPointerLeave={rest}
-        onClick={rest}
-        onWheel={rest}
+        onClick={onClick}
+        onWheel={onWheel}
       >
+        {leadsAbove ? (
+          <Chevron
+            way={-1}
+            bottom={bottom + capacity * ROW_PX}
+            label={t.feed.timelineEarlier}
+            hot={hot === '-1'}
+            waiting={waiting}
+          />
+        ) : null}
         <div className={s.rail} style={{ bottom, height: capacity * ROW_PX }}>
           <div
             className={s.axis}
@@ -109,8 +238,13 @@ export const ConversationTimeline = memo(
           </div>
         </div>
 
+        {goesOnBelow ? <Chevron way={1} bottom={EDGE_PX} label={t.feed.timelineLater} hot={hot === '1'} /> : null}
+
         {open ? (
-          <div className={s.summary} style={{ bottom }}>
+          <div className={s.summary} style={{ bottom: goesOnBelow ? EDGE_PX : bottom }}>
+            {lineAbove ? (
+              <StepLine way={-1} text={waiting ? t.feed.timelineLoading : t.feed.timelineEarlier} hot={hot === '-1'} />
+            ) : null}
             {prompts.slice(start, end).map((prompt, offset) => {
               const index = start + offset
               return (
@@ -124,6 +258,7 @@ export const ConversationTimeline = memo(
                 />
               )
             })}
+            {goesOnBelow ? <StepLine way={1} text={t.feed.timelineLater} hot={hot === '1'} /> : null}
           </div>
         ) : null}
       </nav>
@@ -174,13 +309,59 @@ const Dot = memo(({ id, top, number, active, small, hot, pinned }: DotProps) => 
 
   return (
     // Out of the tab order: a stop per message between the feed and the input field would bury the field.
-    <button type="button" tabIndex={-1} className={s.dotRow} style={{ top }} data-prompt={id} aria-label={number?.toString()}>
+    <button
+      type="button"
+      tabIndex={-1}
+      className={s.dotRow}
+      style={{ top }}
+      data-prompt={id}
+      aria-label={number?.toString()}
+      {...pastMenu}
+    >
       <span className={look.filter(Boolean).join(' ')}>
         {numbered && number !== undefined ? <span className={s.number}>{number}</span> : null}
       </span>
     </button>
   )
 })
+
+interface ChevronProps {
+  /** Up the conversation or down it. */
+  way: -1 | 1
+  bottom: number
+  label: string
+  hot: boolean
+  /** Its page is on its way. */
+  waiting?: boolean
+}
+
+/** At an end of the rail beyond which the conversation goes on. */
+const Chevron = ({ way, bottom, label, hot, waiting = false }: ChevronProps) => {
+  const look = [s.chevron, hot && s.chevronHot, waiting && s.chevronWaiting]
+
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={look.filter(Boolean).join(' ')}
+      style={{ bottom }}
+      data-step={way}
+      aria-label={label}
+      {...pastMenu}
+    >
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          d={way < 0 ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  )
+}
 
 interface SummaryLineProps {
   item: UserItem
@@ -197,7 +378,7 @@ const SummaryLine = memo(({ item, place, active, hot, pinned }: SummaryLineProps
   const look = [s.line, active && s.lineActive, hot && s.lineHot]
 
   return (
-    <button type="button" tabIndex={-1} className={look.filter(Boolean).join(' ')} data-prompt={item.id}>
+    <button type="button" tabIndex={-1} className={look.filter(Boolean).join(' ')} data-prompt={item.id} {...pastMenu}>
       {place ? <span className={s.place}>{place}</span> : null}
       {excerpt.attachment ? <Paperclip /> : null}
       <span className={s.excerpt}>{excerpt.text}</span>
@@ -206,6 +387,19 @@ const SummaryLine = memo(({ item, place, active, hot, pinned }: SummaryLineProps
     </button>
   )
 })
+
+/** The summary's line at the height of a chevron, and the same press. */
+const StepLine = ({ way, text, hot }: { way: -1 | 1; text: string; hot: boolean }) => (
+  <button
+    type="button"
+    tabIndex={-1}
+    className={hot ? `${s.line} ${s.lineStep} ${s.lineHot}` : `${s.line} ${s.lineStep}`}
+    data-step={way}
+    {...pastMenu}
+  >
+    <span className={s.excerpt}>{text}</span>
+  </button>
+)
 
 /** Before the name of a file in a message that is nothing but files. */
 const Paperclip = () => (

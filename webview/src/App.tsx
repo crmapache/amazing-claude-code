@@ -37,7 +37,7 @@ import { pasteCollapseSummary } from './pasteCollapse'
 import { Confirm } from './components/Confirm'
 import type { RevertChanges } from './components/items/ChangesRow'
 import { RewindDialog } from './components/RewindDialog'
-import { Feed } from './components/Feed'
+import { Feed, type FeedNavigation } from './components/Feed'
 import type { FeedMemory, FeedPlace } from './feed/place'
 import { Feedback, FeedbackLog } from './components/Feedback'
 import { Header, type PanelTab, type Session, type SessionState } from './components/Header'
@@ -1306,6 +1306,8 @@ export const App = () => {
   const [knownCommands, setKnownCommands] = useState<string[]>([])
 
   const feedRef = useRef<HTMLElement | null>(null)
+  /** The keys that walk the conversation, answered by the feed on screen - see pressPanelKey. */
+  const feedNavigation = useRef<FeedNavigation | null>(null)
   const [selection, clearSelection] = useSelection(feedRef)
   const cards = useCardState()
 
@@ -4707,7 +4709,7 @@ export const App = () => {
    * and this is how the rest of it arrives, a page at a time. The same hook serves the phone: what a
    * press is worth and when it is over is one behaviour, not two (see useEarlierPages).
    */
-  const { loadEarlier } = useEarlierPages(panel, active, (before) =>
+  const { loadEarlier, loading: loadingEarlier } = useEarlierPages(panel, active, (before) =>
     send({ type: 'historyPage', sessionId: active, before }),
   )
 
@@ -4893,6 +4895,16 @@ export const App = () => {
     },
     [capsule, showHit],
   )
+
+  /** The person has gone elsewhere on the timeline: a jump still fetching its pages must not take them back later. */
+  const dropJump = useCallback(() => {
+    const pending = jumping.current
+    if (!pending) return
+    jumping.current = null
+    setCapsule((current) =>
+      current && current.session === pending.session && current.note === 'loading' ? { ...current, note: 'none' } : current,
+    )
+  }, [])
 
   /**
    * The search over and done with: the window shut, the capsule gone, both fields emptied and the answers
@@ -6599,6 +6611,20 @@ export const App = () => {
         setQueueToken((current) => current + 1)
         return
 
+      // Nothing on a tab with no conversation in it, or over an agent's log: there is no feed to answer.
+      case 'previousPrompt':
+      case 'nextPrompt':
+        feedNavigation.current?.step(command === 'nextPrompt' ? 1 : -1)
+        return
+
+      case 'firstPrompt':
+        feedNavigation.current?.first()
+        return
+
+      case 'toBottom':
+        feedNavigation.current?.bottom()
+        return
+
       // The tab on screen, when it holds a conversation that exists - the tab's menu offers it on the same terms.
       case 'terminal':
         if (sessions.some((session) => session.id === active) && panels[active]?.sessionId) continueInTerminal(active)
@@ -7178,6 +7204,9 @@ export const App = () => {
               onFindPin={findPin}
               onPin={togglePinned}
               timeline={timeline}
+              navigation={feedNavigation}
+              loadingEarlier={loadingEarlier}
+              onNavigate={dropJump}
               promptsBefore={promptsBefore(panel)}
               carryOn={panel.carryOn}
               onCancelCarryOn={() => send({ type: 'cancelCarryOn', sessionId: active })}

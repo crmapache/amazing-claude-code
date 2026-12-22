@@ -873,7 +873,7 @@ export const ru: Dict = {
   keys: {
     note: 'Клавиши работают, пока фокус в панели. Клавиши вкладок - те же, что переключают и закрывают вкладки редактора в раскладке вашей IDE.',
     notSet: 'Не задано',
-    keymapNote: 'Клавиши вкладок, очереди и открытия панели - действия IDE: переназначить их можно в Settings | Keymap.',
+    keymapNote: 'Клавиши вкладок, очереди, ваших сообщений и открытия панели - действия IDE: переназначить их можно в Settings | Keymap.',
     openKeymap: 'Изменить в Keymap',
     groups: { tabs: 'Вкладки', message: 'Поле сообщения', agent: 'Агент', panel: 'Панель' },
     rows: {
@@ -910,6 +910,11 @@ export const ru: Dict = {
       forkWhen: 'когда в ленте выделен текст',
       terminal: 'Продолжить в терминале',
       terminalWhen: 'действие IDE, клавиши нет, пока не назначите',
+      previousPrompt: 'Ваше предыдущее сообщение',
+      nextPrompt: 'Ваше следующее сообщение',
+      firstPrompt: 'Ваше первое сообщение',
+      firstPromptWhen: 'из загруженных',
+      toBottom: 'В конец разговора',
     },
   },
 
@@ -1289,6 +1294,9 @@ export const ru: Dict = {
     },
     jumpToLatest: 'К последнему сообщению',
     timeline: 'Хронология разговора',
+    timelineEarlier: 'Сообщения выше',
+    timelineLater: 'Сообщения ниже',
+    timelineLoading: 'Загрузка…',
     copyBlock: 'Скопировать этот блок',
     copyReply: 'Скопировать ответ целиком',
     moreActions: 'Ещё',

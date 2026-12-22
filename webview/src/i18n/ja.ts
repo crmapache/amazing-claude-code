@@ -758,7 +758,7 @@ export const ja: Dict = {
   keys: {
     note: 'キーはフォーカスがパネルにあるあいだ働きます。タブのキーは、IDE のキーマップでエディターのタブを切り替え・閉じるのと同じキーです。',
     notSet: '未設定',
-    keymapNote: 'タブのキー、順番待ち、パネルを開くキーは IDE のアクションです。Settings | Keymap で割り当てを変えられます。',
+    keymapNote: 'タブのキー、順番待ち、自分のメッセージの移動、パネルを開くキーは IDE のアクションです。Settings | Keymap で割り当てを変えられます。',
     openKeymap: 'Keymap で変更',
     groups: { tabs: 'タブ', message: 'メッセージ欄', agent: 'エージェント', panel: 'パネル' },
     rows: {
@@ -795,6 +795,11 @@ export const ja: Dict = {
       forkWhen: 'フィードでテキストを選択しているとき',
       terminal: 'ターミナルで続ける',
       terminalWhen: 'IDE のアクション。割り当てるまでキーはありません',
+      previousPrompt: '自分の前のメッセージ',
+      nextPrompt: '自分の次のメッセージ',
+      firstPrompt: '自分の最初のメッセージ',
+      firstPromptWhen: '読み込み済みの範囲で',
+      toBottom: '会話の末尾へ',
     },
   },
 
@@ -1171,6 +1176,9 @@ export const ja: Dict = {
     },
     jumpToLatest: '最新へ移動',
     timeline: '会話のタイムライン',
+    timelineEarlier: '以前のメッセージ',
+    timelineLater: '以降のメッセージ',
+    timelineLoading: '読み込み中…',
     copyBlock: 'このブロックをコピー',
     copyReply: '返信全体をコピー',
     moreActions: 'その他',

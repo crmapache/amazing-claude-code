@@ -875,7 +875,7 @@ export const uk: Dict = {
   keys: {
     note: 'Клавіші працюють, поки фокус у панелі. Клавіші вкладок - ті самі, що перемикають і закривають вкладки редактора в розкладці вашої IDE.',
     notSet: 'Не задано',
-    keymapNote: 'Клавіші вкладок, черги та відкриття панелі - дії IDE: перепризначити їх можна в Settings | Keymap.',
+    keymapNote: 'Клавіші вкладок, черги, ваших повідомлень та відкриття панелі - дії IDE: перепризначити їх можна в Settings | Keymap.',
     openKeymap: 'Змінити в Keymap',
     groups: { tabs: 'Вкладки', message: 'Поле повідомлення', agent: 'Агент', panel: 'Панель' },
     rows: {
@@ -912,6 +912,11 @@ export const uk: Dict = {
       forkWhen: 'коли в стрічці виділено текст',
       terminal: 'Продовжити в терміналі',
       terminalWhen: 'дія IDE, клавіші немає, доки не призначите',
+      previousPrompt: 'Ваше попереднє повідомлення',
+      nextPrompt: 'Ваше наступне повідомлення',
+      firstPrompt: 'Ваше перше повідомлення',
+      firstPromptWhen: 'із завантажених',
+      toBottom: 'У кінець розмови',
     },
   },
 
@@ -1291,6 +1296,9 @@ export const uk: Dict = {
     },
     jumpToLatest: 'До останнього повідомлення',
     timeline: 'Хронологія розмови',
+    timelineEarlier: 'Повідомлення вище',
+    timelineLater: 'Повідомлення нижче',
+    timelineLoading: 'Завантаження…',
     copyBlock: 'Скопіювати цей блок',
     copyReply: 'Скопіювати відповідь цілком',
     moreActions: 'Ще',

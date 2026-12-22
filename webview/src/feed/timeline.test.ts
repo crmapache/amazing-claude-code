@@ -4,12 +4,16 @@ import { promptsBefore, reducePanel } from './build'
 import { initialPanelState, type PanelAction, type PanelState } from './panelState'
 import {
   activePrompt,
+  chevronStep,
   countPrompts,
+  landing,
   promptExcerpt,
   samePrompts,
   timelineCapacity,
   timelinePrompts,
   timelineWindow,
+  turnWheel,
+  type WheelTurn,
 } from './timeline'
 import type { Chip, TextItem, UserItem, UserToken } from './types'
 
@@ -180,6 +184,66 @@ describe('the prompt being read', () => {
 
     expect(found).toBe(500)
     expect(measured).toBeLessThan(15)
+  })
+})
+
+describe('a chevron', () => {
+  it('walks half of the dots on screen, and never less than one', () => {
+    expect(chevronStep(20)).toBe(10)
+    expect(chevronStep(5)).toBe(2)
+    expect(chevronStep(1)).toBe(1)
+  })
+})
+
+describe('a walk past the loaded part', () => {
+  const loaded = (...ids: string[]) => timelinePrompts(ids.map((id) => sent(id)), [])
+
+  it('ends where it was going once the page is here', () => {
+    expect(landing(loaded('a', 'b', 'c', 'd'), { first: 'd', short: 1 })).toBe(2)
+    expect(landing(loaded('a', 'b', 'c', 'd'), { first: 'd', short: 3 })).toBe(0)
+  })
+
+  it('stops at the oldest message that came when the page fell short', () => {
+    expect(landing(loaded('a', 'b', 'c'), { first: 'c', short: 7 })).toBe(0)
+  })
+
+  it('goes nowhere when no message came, or another conversation did', () => {
+    expect(landing(loaded('c', 'd'), { first: 'c', short: 1 })).toBeUndefined()
+    expect(landing(loaded('x', 'y'), { first: 'c', short: 1 })).toBeUndefined()
+    expect(landing([], { first: 'c', short: 1 })).toBeUndefined()
+  })
+})
+
+describe('the wheel over the timeline', () => {
+  /** The steps a run of events makes, each given as its delta and its moment. */
+  const turned = (...events: [delta: number, at: number][]): number[] => {
+    let turn: WheelTurn = { turned: 0, steppedAt: 0 }
+    return events.map(([delta, at]) => {
+      const next = turnWheel(turn, delta, at)
+      turn = next.turn
+      return next.step
+    })
+  }
+
+  it('makes one step of one notch, however large', () => {
+    expect(turned([100, 1000], [100, 1200], [-120, 1400], [900, 1600])).toEqual([1, 1, -1, 1])
+  })
+
+  it('adds up the small movements of a trackpad', () => {
+    expect(turned([15, 1000], [15, 1016], [15, 1032], [15, 1200])).toEqual([0, 0, 1, 0])
+  })
+
+  it('starts over when the fingers turn back', () => {
+    expect(turned([30, 1000], [-15, 1016], [-30, 1032])).toEqual([0, 0, -1])
+  })
+
+  it('does not race when a flick goes on by itself', () => {
+    const flick = Array.from({ length: 30 }, (_, i): [number, number] => [60, 1000 + i * 16])
+    expect(turned(...flick).filter(Boolean).length).toBeLessThanOrEqual(6)
+  })
+
+  it('is deaf to a sideways movement', () => {
+    expect(turned([0, 1000], [0, 1100])).toEqual([0, 0])
   })
 })
 
