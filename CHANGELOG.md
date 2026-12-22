@@ -9,6 +9,18 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.78] - 2026-12-22
+
+- Fixed: several conversations working at once loaded the processor more than they had to, and the longer the open chat, the worse it got. Every piece of an answer in any tab made the whole panel update, the open chat included, even when nothing in it had changed. Now a tab in the background leaves the open chat alone, and a growing answer no longer goes through the messages above it. In our test on a Mac with four long chats writing at once, WebStorm, the panel and Claude Code together took about 70% of one processor core instead of 98%. With short chats there is little difference.
+- Fixed: a closed panel kept drawing. The built-in browser is not told that its tool window was hidden, so it went on typing out answers and moving the indicators where nobody could see them. Now it pauses while the panel is hidden and shows everything that has arrived the moment you open it; the conversations themselves, sounds and questions carry on as before. In the same test this took the load with the panel closed from 69% of a core to 19%.
+- Fixed: to list the files a turn changed, every tab scanned the project with git on its own at the start and at the end of a turn. Tabs of one project that start or finish together now share a scan, so they also wait less before the turn begins.
+- Fixed: the messages of a closed tab stayed in memory until the panel was reloaded if the tab had pinned messages or was closed from another window.
+- Fixed: the model menu named outdated versions. It offered Opus 5, Fable 5.1, Sonnet 5 and Haiku 4.5 while the button under it said 5.6, 5.2, 5.6 and 5.5 for the same choices; the right model ran, only the text was wrong. The version now comes from Claude Code's own list, so a new model needs no update of the plugin. It is also read from the names used by Amazon Bedrock, Google Vertex AI and proxies, and the button no longer shortens Opus 4.5 to Opus 4 on Vertex AI.
+- Fixed: with several accounts, the model lists for new chats, in the settings and on a paired phone, could come from another account. They now always belong to the account a new chat will run on.
+- Fixed: on Google Vertex AI, a conversation opened from the history could start on the default model instead of its own, because Vertex AI writes the date in a model's name differently from the answers it signs.
+- Fixed: on the phone, you could not switch between two addresses of the same model, for example in two regions, and the new chat form could send a model that was no longer in the list.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
 ## [0.13.77] - 2026-12-21
 
 - Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on, 8.23.4. That release closes two published security advisories. One of them concerns a relay directly: a client that sent a message in a great many tiny pieces could keep the relay busy for seconds at a time, and everybody else's messages waited; the other is about compressed messages, which the relay does not accept. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
@@ -1232,7 +1244,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...HEAD
+[0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
 [0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
 [0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
 [0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
