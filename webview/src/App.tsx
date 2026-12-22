@@ -114,7 +114,7 @@ import composer from './components/composer.module.css'
 import s from './components/shell.module.css'
 import { askReply, EMPTY_ASK_DRAFT, type AskDraft } from './feed/askDraft'
 import { bashCommand, shellText, type ShellRun } from './feed/bash'
-import { contextOf, initialPanelState, reducePanel, type PanelState } from './feed/build'
+import { contextOf, initialPanelState, reducePanel, replayBoundary, type PanelState } from './feed/build'
 import { deferFollowUpForCompact } from './feed/compact'
 import { editDeclines } from './feed/suggestion'
 import { FAST_MARK, FAST_MODE, fastAsked, fastModeShown, fastModeSub, modelHasFastMode, type FastModeShown } from './feed/fastMode'
@@ -2969,9 +2969,8 @@ export const App = () => {
 
           /**
            * A tab is opened with the end of a past conversation, and the cursor is the seam: the rest of it
-           * is asked for by pressing the mark above the feed (see loadEarlier). Null rather than nothing
-           * when the cursor is absent - that is the answer "the beginning is on screen", which is not the
-           * same as saying nothing about the boundary at all (see withEarlier in build.ts).
+           * is asked for by pressing the mark above the feed (see loadEarlier). An absent cursor is an answer
+           * too - "the beginning is on screen" - except after the terminal's tail (see replayBoundary).
            */
           case 'replayFinished': {
             // A jump into a conversation being opened waits for this: pages above the replay are asked
@@ -2984,7 +2983,7 @@ export const App = () => {
 
             feed({
               session: message.sessionId,
-              action: { kind: 'replayFinished', cursor: message.cursor ?? null },
+              action: { kind: 'replayFinished', cursor: replayBoundary(message) },
             })
             break
           }

@@ -1574,9 +1574,15 @@ type ShellMessageBody =
        * ClaudeHistory.opening), so this is both the answer to "is there more above" - the mark over the
        * feed is drawn by it - and the `before` of the next historyPage request.
        *
-       * Absent means the beginning is on screen: there is nothing further back to ask for.
+       * Absent means the beginning is on screen: there is nothing further back to ask for - unless this
+       * was a [tail].
        */
       cursor?: string
+      /**
+       * What was replayed went under the feed rather than in place of it - the turns made in the IDE's
+       * terminal (see replayTerminalTail in the hub). It says nothing about what lies above the feed.
+       */
+      tail?: boolean
     }
   /** The answer to a request to pick a file, a folder or an image through the IDE's dialog. */
   | { type: 'picked'; kind: 'file' | 'dir' | 'img'; value: string }

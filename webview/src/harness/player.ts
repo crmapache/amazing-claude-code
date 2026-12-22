@@ -934,8 +934,8 @@ const answerToTerminal = (sessionId: string): void => {
 
 /**
  * Return to chat: the terminal is closed, its process ends, and the turn made there is played into the feed
- * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay with no cursor, so the mark over
- * the feed stays where it was.
+ * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay marked as a tail, so the mark
+ * over the feed stays where it was.
  */
 const answerFromTerminal = (sessionId: string): void => {
   const line = (event: unknown): void => {
@@ -954,7 +954,7 @@ const answerFromTerminal = (sessionId: string): void => {
       uuid: `t-${sessionId}-2`,
       message: { content: [{ type: 'text', text: 'Done in the terminal: both migrations applied, no drift left.' }] },
     })
-    window.__accReceive?.({ type: 'replayFinished', sessionId } as never)
+    window.__accReceive?.({ type: 'replayFinished', sessionId, tail: true } as never)
   }, 400)
 }
 

@@ -742,6 +742,14 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
   }
 }
 
+/**
+ * What the end of a replay says about the conversation above it, in [withEarlier]'s three words: the seam,
+ * null for "the beginning is on screen", undefined for nothing at all - a tail from the terminal was added
+ * under the feed, and read as a missing cursor it took away the mark over messages still not loaded.
+ */
+export const replayBoundary = (message: { cursor?: string; tail?: boolean }): string | null | undefined =>
+  message.tail ? undefined : (message.cursor ?? null)
+
 /** The mark over a feed that begins mid-conversation - a button wherever there is something to fetch. */
 const EARLIER_CHIP = 'EARLIER'
 

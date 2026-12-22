@@ -3390,12 +3390,14 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                     return then()
                 }
                 tail.lines.forEach { line -> onAgentLine(sessionId, line, replay = true) }
-                // No cursor: the boundary over the feed is where it was (see withEarlier in feed/build.ts).
+                // Said to be a tail: a missing cursor alone reads as "the beginning is on screen", and the boundary
+                // over the feed is where it was (see replayBoundary in feed/build.ts).
                 broadcast(
                     sessionId,
                     buildJsonObject {
                         put("type", "replayFinished")
                         put("sessionId", sessionId)
+                        put("tail", true)
                     }.toString(),
                 )
                 DiagnosticsLog.note(DiagnosticsLog.PANEL, "the terminal's turns went into the feed: ${tail.lines.size} messages")
