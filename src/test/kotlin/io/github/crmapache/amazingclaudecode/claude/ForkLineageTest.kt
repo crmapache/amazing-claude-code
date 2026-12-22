@@ -210,6 +210,25 @@ class ForkLineageTest {
         assertNull(top.cursor)
     }
 
+    // What a fork inherited may lie in its source alone. Read that far it is counted, a line both files hold
+    // once; a page cut out of the fork's own file has not seen it, and gives no count rather than a short one.
+    @Test
+    fun `a fork counts the person's messages only when it was read whole`() {
+        compacted()
+        forkOfCompacted()
+        val origin = ForkOrigin(COMPACTED, "Long one", cut = false, at = "c6")
+        val history = lineages(mapOf(FORK to origin))
+
+        assertEquals(4, history.page(FORK, before = null).prompts)
+        // Nothing but a window that dropped lines cuts a page off from the top of the fork's own file.
+        val long = (1..60).flatMap { listOf(asked("l$it", "g2", "MORE"), replied("m$it", "l$it", "ok more")) }
+        File(folder, "$FORK.jsonl").appendText(long.joinToString("\n", postfix = "\n"))
+        assertNull(history.page(FORK, before = null, pageSize = 3).prompts)
+
+        assertEquals(3, ClaudeHistory.page(lineages(emptyMap()).unborn(origin), before = null, pageSize = 1).prompts)
+        assertEquals(3, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 1).prompts)
+    }
+
     // A conversation that is no fork reads exactly as it always did.
     @Test
     fun `a conversation that is no fork has no seam and no source`() {

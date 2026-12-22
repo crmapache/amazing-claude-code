@@ -1166,9 +1166,48 @@ class ClaudeHistoryTest {
 
         assertTrue(page.none { it.contains("BANANA") })
         assertTrue(page.any { it.contains("APPLE") } && page.any { it.contains("CHERRY") })
+        assertEquals(2, ClaudeHistory.tailOf(alive, before = null, pageSize = 60).prompts)
         assertEquals(2, ClaudeHistory.scan(TranscriptRewinds.alive(lines.asSequence(), TranscriptRewinds.cutLines(lines.asSequence()))).messages)
         assertTrue(ClaudeHistory.scan(lines.asSequence()).rewound)
         assertTrue(!ClaudeHistory.tailOf(lines.take(4).asSequence(), before = null, pageSize = 60).rewound)
+    }
+
+    // The panel numbers the person's messages without having them all, so the count covers the file rather than
+    // the page - and only a pass that read to the end may give one.
+    @Test
+    fun `the person's messages are counted over the whole file, not over the page`() {
+        val lines = (1..20).flatMap { listOf(said("u$it"), called("c$it"), returned("r$it"), answered("a$it")) }
+
+        val end = ClaudeHistory.tailOf(lines.asSequence(), before = null, pageSize = 2)
+
+        assertTrue(end.window.moreAbove)
+        assertEquals(20, end.prompts)
+        assertNull(ClaudeHistory.tailOf(lines.asSequence(), before = "u10", pageSize = 2).prompts)
+    }
+
+    // Everything filed under the person's name that the feed draws no message of theirs for - see
+    // addReplayedPrompt in feed/build.ts, which has to agree line by line.
+    @Test
+    fun `only what the person sent counts as their message`() {
+        fun prompt(content: String, more: String = "") =
+            ClaudeHistory.isPrompt("""{"type":"user","uuid":"u",$more"message":{"role":"user","content":$content}}""")
+
+        assertTrue(prompt(""" "what about it?" """.trim()))
+        assertTrue(prompt("""[{"type":"image","source":{}},{"type":"text","text":"look"}]"""))
+        assertTrue(prompt(""" "<command-name>/deploy</command-name>" """.trim()))
+        assertTrue(prompt(""" "typed in a terminal" """.trim(), more = """"origin":{"kind":"human"},"""))
+        // Quoting the marks is not being one.
+        assertTrue(prompt(""" "why does it say \"[Request interrupted by user]\"?" """.trim()))
+        assertTrue(prompt(""" "what is <panel-carry-on> for?" """.trim()))
+
+        assertFalse(prompt("""[{"type":"text","text":"[Request interrupted by user]"}]"""))
+        assertFalse(prompt(""" "<panel-carry-on reason=\"limit\">go on</panel-carry-on>" """.trim()))
+        assertFalse(prompt(""" "a report" """.trim(), more = """"origin":{"kind":"task-notification"},"""))
+        assertFalse(prompt(""" "This session is being continued" """.trim(), more = """"isCompactSummary":true,"""))
+        assertFalse(ClaudeHistory.isPrompt(returned("r")))
+        assertFalse(ClaudeHistory.isPrompt(meta("m")))
+        assertFalse(ClaudeHistory.isPrompt(reminder("s")))
+        assertFalse(ClaudeHistory.isPrompt(answered("a")))
     }
 
     /** A trash for the tests: takes what it [accepts] and lists it, or throws as a real one does on failure. */
