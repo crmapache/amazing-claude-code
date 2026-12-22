@@ -2983,7 +2983,7 @@ export const App = () => {
 
             feed({
               session: message.sessionId,
-              action: { kind: 'replayFinished', cursor: replayBoundary(message) },
+              action: { kind: 'replayFinished', cursor: replayBoundary(message), prompts: message.prompts },
             })
             break
           }
