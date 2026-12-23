@@ -194,11 +194,18 @@ const rowsOf = (element: HTMLElement, prompts: readonly TimelinePrompt[]): (HTML
 }
 
 export interface TimelineHover {
+  /** The timeline's own element: the pointer anywhere else has left it. */
+  box: RefObject<HTMLElement | null>
   /** The prompt under the pointer, on the rail or in the summary - or the chevron, by the way it leads. */
   hot: string | undefined
   /** Whether the summary is open. */
   open: boolean
-  /** Puts the hover out and the summary away, until the pointer genuinely moves again. */
+  /**
+   * Puts the hover out until the pointer genuinely moves again - but for a chevron's, which stays under the pointer
+   * while the prompts move. An open summary stays, a closed one does not open.
+   */
+  still: () => void
+  /** The same, and the summary away with it. */
   rest: () => void
   onPointerMove: (event: PointerEvent) => void
 }
@@ -207,24 +214,44 @@ export interface TimelineHover {
  * The hover over the timeline, and the summary it opens after a while.
  *
  * Held in state and fed by the pointer's movement rather than left to `:hover`: the rail and the summary light
- * the same prompt at once, and content sliding under a pointer that stands still must not reopen what a click or
- * a scroll has just put away. The browser reports such a slide as a move too, to the very same point - hence the
- * comparison.
+ * the same prompt at once, and content sliding under a pointer that stands still must neither light up nor reopen
+ * what a click has just put away. The browser reports such a slide as a move too, to the very same point - hence
+ * the comparison.
  */
 export const useTimelineHover = (): TimelineHover => {
   const [hot, setHot] = useState<string | undefined>(undefined)
   const [open, setOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const last = useRef({ x: -1, y: -1 })
+  const box = useRef<HTMLElement>(null)
 
-  const rest = useCallback(() => {
+  const still = useCallback(() => {
     window.clearTimeout(timer.current)
     timer.current = undefined
-    setHot(undefined)
-    setOpen(false)
+    setHot((before) => (before === '-1' || before === '1' ? before : undefined))
   }, [])
 
+  const rest = useCallback(() => {
+    still()
+    setHot(undefined)
+    setOpen(false)
+  }, [still])
+
   useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  // The line for the chevron goes away under the very press that reaches the first prompt, and the browser never
+  // reports the pointer leaving an element that is gone: the summary would stay over the feed for good.
+  useEffect(() => {
+    if (!open) return undefined
+
+    const onMove = (event: globalThis.PointerEvent) => {
+      if (event.clientX === last.current.x && event.clientY === last.current.y) return
+      if (!(event.target instanceof Node && box.current?.contains(event.target))) rest()
+    }
+    document.addEventListener('pointermove', onMove)
+
+    return () => document.removeEventListener('pointermove', onMove)
+  }, [open, rest])
 
   const onPointerMove = useCallback((event: PointerEvent) => {
     if (event.clientX === last.current.x && event.clientY === last.current.y) return
@@ -239,5 +266,5 @@ export const useTimelineHover = (): TimelineHover => {
     timer.current ??= window.setTimeout(() => setOpen(true), OPEN_MS)
   }, [])
 
-  return { hot, open, rest, onPointerMove }
+  return { box, hot, open, still, rest, onPointerMove }
 }

@@ -3,11 +3,13 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type MouseEvent,
+  type ReactNode,
   type Ref,
   type WheelEvent,
 } from 'react'
@@ -77,14 +79,15 @@ interface ConversationTimelineProps {
  * so that nothing appearing here ever changes the width of a card.
  *
  * A click goes to a prompt and the wheel walks them one by one. Only a walk past the first loaded prompt fetches the
- * page above, one page per gesture: coming near the edge fetches nothing.
+ * page above, one page per gesture: coming near the edge fetches nothing. An open summary stays through a walk and
+ * moves along with the dots; picking a prompt, or scrolling the feed itself, puts it away.
  *
  * memo: the feed is drawn again on every piece of an answer being printed, and nothing here changes with it.
  */
 export const ConversationTimeline = memo(
   ({ ref, shown, scroll, prompts, before, midway, pinsHeight, onLoadEarlier, loading }: ConversationTimelineProps) => {
     const t = useT()
-    const { hot, open, rest, onPointerMove } = useTimelineHover()
+    const { box, hot, open, still, rest, onPointerMove } = useTimelineHover()
 
     /** The walk waiting for its page. In a ref, because the next notch may come before the next render. */
     const wait = useRef<TimelineWait | undefined>(undefined)
@@ -97,10 +100,14 @@ export const ConversationTimeline = memo(
 
     const onScrolled = useCallback(
       (byHand: boolean) => {
+        if (!byHand) {
+          still()
+          return
+        }
         rest()
-        if (byHand) giveUp()
+        giveUp()
       },
-      [rest, giveUp],
+      [still, rest, giveUp],
     )
     const { place, measure, current, go } = useTimelinePlace(scroll, prompts, pinsHeight, onScrolled)
 
@@ -113,7 +120,7 @@ export const ConversationTimeline = memo(
     }
 
     const step = (by: number) => {
-      rest()
+      still()
       // The same way again while its page is on its way: that walk is already being made.
       if (by < 0 && wait.current) return
 
@@ -150,7 +157,7 @@ export const ConversationTimeline = memo(
     const onWheel = (event: WheelEvent) => {
       // With Ctrl it is the zoom's, and a pinch on a trackpad arrives as the same thing.
       if (event.ctrlKey) return
-      rest()
+      still()
       const { turn, step: way } = turnWheel(wheel.current, event.deltaY, event.timeStamp)
       wheel.current = turn
       if (way !== 0) step(way)
@@ -180,19 +187,20 @@ export const ConversationTimeline = memo(
     const lineAbove = leadsAbove && end - start === capacity
 
     const onClick = (event: MouseEvent) => {
-      rest()
       const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
       if (!row) return
       if (row.dataset.step) {
         step(Number(row.dataset.step) * (count === 0 ? 1 : chevronStep(capacity)))
         return
       }
+      rest()
       const index = prompts.findIndex((prompt) => prompt.item.id === row.dataset.prompt)
       if (index >= 0) goTo(index)
     }
 
     return (
       <nav
+        ref={box}
         className={s.timeline}
         aria-label={t.feed.timeline}
         style={{ top: pinsHeight, ['--row']: `${ROW_PX}px` } as CSSProperties}
@@ -243,25 +251,33 @@ export const ConversationTimeline = memo(
         {goesOnBelow ? <Chevron way={1} bottom={EDGE_PX} label={t.feed.timelineLater} hot={hot === '1'} /> : null}
 
         {open ? (
-          <div className={s.summary} style={{ bottom: goesOnBelow ? EDGE_PX : bottom }}>
+          <Summary bottom={goesOnBelow ? EDGE_PX : bottom}>
             {lineAbove ? (
               <StepLine way={-1} text={waiting ? t.feed.timelineLoading : t.feed.timelineEarlier} hot={hot === '-1'} />
             ) : null}
-            {prompts.slice(start, end).map((prompt, offset) => {
-              const index = start + offset
-              return (
-                <SummaryLine
-                  key={prompt.item.id}
-                  item={prompt.item}
-                  place={index === active && before !== undefined ? `${before + index + 1}/${before + count}` : undefined}
-                  active={index === active}
-                  hot={prompt.item.id === hot}
-                  pinned={prompt.promptPinned || prompt.replyPinned}
-                />
-              )
-            })}
+            <div className={s.lines} style={{ height: (end - start) * ROW_PX }}>
+              {/* The room of the lines not drawn is kept, or the ones that are would jump as the slide drops a few. */}
+              <div
+                className={slides ? s.sliding : undefined}
+                style={{ paddingTop: from * ROW_PX, transform: `translateY(${-start * ROW_PX}px)` }}
+              >
+                {prompts.slice(from, to).map((prompt, offset) => {
+                  const index = from + offset
+                  return (
+                    <SummaryLine
+                      key={prompt.item.id}
+                      item={prompt.item}
+                      place={index === active && before !== undefined ? `${before + index + 1}/${before + count}` : undefined}
+                      active={index === active}
+                      hot={prompt.item.id === hot}
+                      pinned={prompt.promptPinned || prompt.replyPinned}
+                    />
+                  )
+                })}
+              </div>
+            </div>
             {goesOnBelow ? <StepLine way={1} text={t.feed.timelineLater} hot={hot === '1'} /> : null}
-          </div>
+          </Summary>
         ) : null}
       </nav>
     )
@@ -364,6 +380,25 @@ const Chevron = ({ way, bottom, label, hot, waiting = false }: ChevronProps) => 
         />
       </svg>
     </button>
+  )
+}
+
+/**
+ * The summary's box. It never narrows while it is open: its lines change under a walk, and an edge following the
+ * longest of them would jump back and forth on every notch.
+ */
+const Summary = ({ bottom, children }: { bottom: number; children: ReactNode }) => {
+  const box = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const element = box.current
+    element?.style.setProperty('--widest', `${element.offsetWidth}px`)
+  })
+
+  return (
+    <div ref={box} className={s.summary} style={{ bottom }}>
+      {children}
+    </div>
   )
 }
 

@@ -153,9 +153,10 @@
 .summary {
   position: absolute;
   left: var(--acc-timeline-gutter);
+  --room: min(350px, calc(100% - var(--acc-timeline-gutter) - var(--acc-feed-gutter, 16px)));
   width: max-content;
-  min-width: 140px;
-  max-width: min(350px, calc(100% - var(--acc-timeline-gutter) - var(--acc-feed-gutter, 16px)));
+  min-width: min(var(--widest, 140px), var(--room));
+  max-width: var(--room);
   overflow: hidden;
   border-radius: var(--acc-r-lg);
   background: var(--acc-bg-panel);
@@ -163,6 +164,11 @@
     0 0 0 1px var(--acc-line-strong),
     var(--acc-shadow-popover);
   pointer-events: auto;
+}
+
+/* Clipped like the rail: a line leaving goes under the chevron's one, not over it. */
+.lines {
+  overflow: hidden;
 }
 
 .line {
