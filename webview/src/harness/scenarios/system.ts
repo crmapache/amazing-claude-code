@@ -1082,7 +1082,7 @@ export const scenariosSystem: Scenario[] = [
   scenario('long-conversation', 'A long conversation with its timeline', 'system', [
     checkpoint('Forty messages of forty-six are loaded', [
       ...replayed(longConversation(40)),
-      shell({ type: 'replayFinished', sessionId: SESSION, cursor: 'long-1', prompts: 46 }),
+      shell({ type: 'replayFinished', sessionId: SESSION, cursor: 'long-1', promptsAbove: 6 }),
     ]),
     checkpoint('One more message, and its answer is being printed', [
       user('And one more thing: put the totals under the table'),

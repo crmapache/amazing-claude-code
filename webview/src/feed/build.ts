@@ -748,12 +748,16 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
 }
 
 /**
- * How many of the person's messages the end of a replay leaves above the feed - the whole of them, less the
- * ones just replayed (see PanelState.promptsAbove). An end that says nothing about the boundary says nothing
- * about this either.
+ * How many of the person's messages the end of a replay leaves above the feed (see PanelState.promptsAbove). An
+ * end that says nothing about the boundary says nothing about this either.
+ *
+ * A mark already standing over the replay means its first messages are gone from the journal it was handed over
+ * from: they were not counted as standing above it, and every number under the mark would be short of them.
  */
-const countedAbove = (state: PanelState, end: { cursor?: string | null; prompts?: number }): PanelState =>
-  end.cursor === undefined ? state : { ...state, promptsAbove: lessAbove(end.prompts, state.items) }
+const countedAbove = (state: PanelState, end: { cursor?: string | null; promptsAbove?: number }): PanelState =>
+  end.cursor === undefined
+    ? state
+    : { ...state, promptsAbove: beginsMidway(state.items) ? undefined : end.promptsAbove }
 
 /**
  * The count above the feed once [items] are on this side of it. Never below zero: the IDE counts by the look of

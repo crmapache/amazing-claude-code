@@ -558,8 +558,8 @@ export type PanelAction =
        * instead (see RemoteFeed.isReplayLine).
        */
       cursor?: string | null
-      /** How many messages of the person the whole conversation holds - see replayFinished in protocol.ts. */
-      prompts?: number
+      /** How many messages of the person stand above the replay - see replayFinished in protocol.ts. */
+      promptsAbove?: number
     }
   /**
    * A page of messages older than what is on screen, read off the transcript on disk (see

@@ -457,11 +457,11 @@ internal object ClaudeHistory {
      * for the conversation's end, which is what the tab opens with (see [opening]): that is the model a
      * resumed conversation is launched on.
      *
-     * [prompts] is how many messages of the person the whole conversation holds, the ones above this page
-     * included (see [isPrompt]) - what the panel numbers them by without having them all. Known for the
-     * conversation's end alone, as [model] is, and null wherever the reading did not cover all of it.
+     * [promptsAbove] is how many messages of the person stand above this page (see [isPrompt]) - what the
+     * panel numbers them on from without having them all. Known for the conversation's end alone, as [model]
+     * is, and null wherever the reading did not cover all of it.
      */
-    data class Page(val lines: List<String>, val cursor: String?, val model: String = "", val prompts: Int? = null)
+    data class Page(val lines: List<String>, val cursor: String?, val model: String = "", val promptsAbove: Int? = null)
 
     /**
      * The model that last answered in [lines], by the signature under the answer - the same field the
@@ -570,7 +570,7 @@ internal object ClaudeHistory {
      * Whether this line is a message the person sent - what the panel's timeline puts a dot on and numbers.
      *
      * The feed decides the same thing from the parsed message (see addReplayedPrompt in feed/build.ts), and
-     * the two have to agree: the number of a message on screen is this count less the ones below it. Told by
+     * the two have to agree: a message on screen is numbered on from the ones counted above it. Told by
      * the raw line all the same, as [drawsOwnRow] is, because it is asked of the whole file. What the feed
      * tells and the row rule does not: a compaction's summary, the CLI's note of a stop, the panel's own
      * "carry on" (see CarryOnWords), and whatever was filed under somebody else's origin.
@@ -711,19 +711,26 @@ internal object ClaudeHistory {
 
     /** The page itself, sliced out of a window that has already met its boundary. */
     private fun pageOut(scanned: Tail, pageSize: Int, maxChars: Int, weigh: (String) -> Int): Page {
-        val prepared = scanned.window.lines.mapNotNull(::replayLine).map(::shortened)
+        val drawn = scanned.window.lines.mapNotNull { raw -> replayLine(raw)?.let { raw to shortened(it) } }
 
         // The boundary has already done its work inside the window, so the slicing is asked for the
         // window's own end rather than for it a second time.
         val sliced = pageOf(
-            prepared,
+            drawn.map { (_, line) -> line },
             before = null,
             pageSize = pageSize,
             maxChars = maxChars,
             moreAbove = scanned.window.moreAbove,
             weigh = weigh,
         )
-        return sliced.copy(model = modelOf(lastModel(sliced.lines), scanned.identity), prompts = scanned.prompts)
+        // By the raw lines, which is what the whole was counted by: a command's wrapper is known by where it stands
+        // in the line, and preparing the line moves it. The page is the end of the window, so its lines are the last.
+        val held = drawn.takeLast(sliced.lines.size).count { (raw, _) -> isPrompt(raw) }
+
+        return sliced.copy(
+            model = modelOf(lastModel(sliced.lines), scanned.identity),
+            promptsAbove = scanned.prompts?.minus(held),
+        )
     }
 
     /**

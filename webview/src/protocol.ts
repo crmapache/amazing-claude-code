@@ -1586,11 +1586,12 @@ type ShellMessageBody =
        */
       cursor?: string
       /**
-       * How many messages of the person the whole conversation holds, the ones above [cursor] included (see
-       * ClaudeHistory.isPrompt) - what they are numbered by before all of them are loaded. Absent where the
-       * IDE did not count: after a [tail], and in a long fork, whose first part lies in another transcript.
+       * How many messages of the person stand above [cursor] (see ClaudeHistory.isPrompt) - what the ones on
+       * screen are numbered on from before all of them are loaded. Not the whole of them: a message sent while
+       * the replay was on its way stands on screen too, and is not one of those counted. Absent where the IDE
+       * did not count: after a [tail], and in a long fork, whose first part lies in another transcript.
        */
-      prompts?: number
+      promptsAbove?: number
       /**
        * What was replayed went under the feed rather than in place of it - the turns made in the IDE's
        * terminal (see replayTerminalTail in the hub). It says nothing about what lies above the feed.

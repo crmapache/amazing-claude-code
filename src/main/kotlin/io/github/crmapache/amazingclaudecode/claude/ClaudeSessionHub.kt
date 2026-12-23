@@ -3223,7 +3223,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                     put("type", "replayFinished")
                     put("sessionId", sessionId)
                     page.cursor?.let { put("cursor", it) }
-                    page.prompts?.let { put("prompts", it) }
+                    page.promptsAbove?.let { put("promptsAbove", it) }
                 }.toString(),
             )
 
@@ -3271,7 +3271,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                         put("type", "replayFinished")
                         put("sessionId", sessionId)
                         page.cursor?.let { put("cursor", it) }
-                        page.prompts?.let { put("prompts", it) }
+                        page.promptsAbove?.let { put("promptsAbove", it) }
                     }.toString(),
                 )
 

@@ -320,7 +320,7 @@ describe('the messages above the feed', () => {
   const opened = feed([
     replayed('u99'),
     replayed('u100'),
-    { kind: 'replayFinished', cursor: 'u99', prompts: 100 },
+    { kind: 'replayFinished', cursor: 'u99', promptsAbove: 98 },
   ])
 
   it('are none in a conversation that began here', () => {
@@ -328,8 +328,19 @@ describe('the messages above the feed', () => {
     expect(promptsBefore(feed([typed('u1')]))).toBe(0)
   })
 
-  it('are the whole count less what is loaded', () => {
+  it('are what the end of the replay says', () => {
     expect(promptsBefore(opened)).toBe(98)
+  })
+
+  it('are the same when a message was sent before the replay ended', () => {
+    const end: PanelAction = { kind: 'replayFinished', cursor: 'u99', promptsAbove: 98 }
+    expect(promptsBefore(feed([replayed('u99'), replayed('u100'), typed('u101'), end]))).toBe(98)
+  })
+
+  it('are unknown when the replay itself has lost its beginning', () => {
+    const lost: PanelAction = { kind: 'checkpoint', chip: 'EARLIER', target: '', targetKey: 'notKept' }
+    const end: PanelAction = { kind: 'replayFinished', cursor: 'u99', promptsAbove: 98 }
+    expect(promptsBefore(feed([lost, replayed('u100'), end]))).toBeUndefined()
   })
 
   it('do not change when another message is sent', () => {
@@ -353,7 +364,9 @@ describe('the messages above the feed', () => {
   })
 
   it('are never fewer than none', () => {
-    expect(promptsBefore(feed([replayed('u1'), { kind: 'replayFinished', cursor: 'u1', prompts: 0 }]))).toBe(0)
+    const miscounted = feed([replayed('u3'), { kind: 'replayFinished', cursor: 'u3', promptsAbove: 1 }])
+    const page: PanelAction = { kind: 'historyPage', before: 'u3', cursor: 'u1', entries: [asked('u1'), asked('u2')] }
+    expect(promptsBefore(feed([page], miscounted))).toBe(0)
   })
 
   it('are unknown when nobody counted, until the beginning is loaded', () => {
