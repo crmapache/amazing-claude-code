@@ -18,7 +18,7 @@ import { applyFact, customModelsOf, emptyFacts, factsFor, isFact, liveRunsOf, ty
 import { shelfHome, type RepositoryChoice, type ShelfChoice } from './scenarios'
 import { CALM_VIVID_FULL } from '../calmColors'
 import { useCalmColors } from '../hooks/useCalmColors'
-import { LocaleProvider, activeLocale } from '../i18n'
+import { LocaleProvider, activeLocale, useT } from '../i18n'
 import { RemoteClock } from './clock'
 import {
   applyMessage,
@@ -98,6 +98,7 @@ import { forgetRunPlace } from '../components/scenarios/useRunPlace'
 import { ScenarioStep } from './screens/ScenarioStep'
 import { Scenarios } from './screens/Scenarios'
 import { RunSheet } from './screens/RunSheet'
+import { Sheet as BottomSheet } from './screens/Sheet'
 import { TabsSheet } from './screens/TabsSheet'
 import { Tasks } from './screens/Tasks'
 import { Thread } from './screens/Thread'
@@ -224,6 +225,7 @@ export const App = () => {
 
   /** Whether the side menu is out, and which sheet is folded up over the screen. */
   const [drawer, setDrawer] = useState(false)
+  const [refusals, setRefusals] = useState<{ key: number; answers: string[] }>({ key: 0, answers: [] })
   const [sheet, setSheet] = useState<Sheet>('')
 
   /** Which message the actions sheet is about - it outlives no conversation but its own. */
@@ -812,6 +814,12 @@ export const App = () => {
       if (message.conversation) {
         setRefills((all) => ({ ...all, [key]: { text: clipboardMessage(current.item), nonce: Date.now() } }))
       }
+      return
+    }
+
+    // The sender may already be back on the project list, with no conversation selected.
+    if (message.type === 'answerTabClosed') {
+      setRefusals(({ key, answers }) => ({ key, answers: [...answers, message.text] }))
       return
     }
 
@@ -3191,6 +3199,7 @@ export const App = () => {
           models={inventories[onThread.agentId]?.models ?? null}
           customModels={customModelsOf(facts, inventories[onThread.agentId]?.customModels, onThread.agentId, onThread.projectKey)}
           model={feed.state.model ?? ''}
+          choice={feed.state.switchedFrom || feed.state.stuckPick ? undefined : feed.state.ownModel}
           effort={feed.state.effort ?? ''}
           mode={feed.state.permissionMode ?? ''}
           fast={fastModeShown(feed.state.fastMode, feed.state.fastReport)}
@@ -3302,7 +3311,32 @@ export const App = () => {
       )}
 
       {searchWindow}
+      {refusals.answers.length > 0 && (
+        <AnswerTabClosed
+          key={refusals.key}
+          answers={refusals.answers}
+          onClose={() => setRefusals((current) => {
+            // A swipe closes after the slide. Give later arrivals a fresh sheet without the old transform.
+            if (current.key !== refusals.key) return current
+            return { key: current.key + 1, answers: current.answers.slice(refusals.answers.length) }
+          })}
+        />
+      )}
     </LocaleProvider>
+  )
+}
+
+const AnswerTabClosed = ({ answers, onClose }: { answers: string[]; onClose: () => void }) => {
+  const { title, message } = useT().mobile.decision.tabClosed
+  return (
+    <BottomSheet title={title} scrimClassName={m.answerScrim} onClose={onClose}>
+      <div role="alert" aria-label={title}>
+        <p className={m.noteBad}>{message}</p>
+        {answers.map((text, index) => (
+          <p className={m.refusedAnswer} key={index}>{text}</p>
+        ))}
+      </div>
+    </BottomSheet>
   )
 }
 

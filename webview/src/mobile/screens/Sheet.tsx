@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import m from '../mobile.module.css'
+import { CrossIcon } from '../../components/scenarios/icons'
 import { useT } from '../../i18n'
 import { useSheetDrag } from '../useSheetDrag'
 
@@ -17,6 +18,7 @@ interface SheetProps {
    * the flex belong to the class named here - see .limBody for what one has to carry.
    */
   bodyClassName?: string
+  scrimClassName?: string
   /** The row of buttons along the bottom, inside the safe area. Absent on a sheet that only lists. */
   footer?: ReactNode
   onClose: () => void
@@ -39,7 +41,7 @@ interface SheetProps {
  * A sheet rather than a screen wherever the answer is "pick one of these and come back". A screen costs
  * the way back and the loss of what is behind it; the two things a phone is worst at.
  */
-export const Sheet = ({ title, meta, count, height, bodyClassName, footer, onClose, children }: SheetProps) => {
+export const Sheet = ({ title, meta, count, height, bodyClassName, scrimClassName, footer, onClose, children }: SheetProps) => {
   const t = useT()
   const panel = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -49,7 +51,7 @@ export const Sheet = ({ title, meta, count, height, bodyClassName, footer, onClo
   return (
     // The scrim closes it, which is the gesture everyone already has. It is not the sheet: a tap inside
     // the sheet must not count as a tap outside it.
-    <div className={m.sheetScrim} onClick={onClose}>
+    <div className={scrimClassName ? `${m.sheetScrim} ${scrimClassName}` : m.sheetScrim} onClick={onClose}>
       <div
         ref={panel}
         className={m.sheet}
@@ -65,7 +67,7 @@ export const Sheet = ({ title, meta, count, height, bodyClassName, footer, onClo
           </span>
           {count ? <span className={m.sheetCount}>{count}</span> : null}
           <button type="button" className={m.sheetClose} aria-label={t.common.close} onClick={onClose}>
-            ×
+            <CrossIcon />
           </button>
         </div>
 

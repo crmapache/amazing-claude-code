@@ -37,6 +37,11 @@ paths:
 сама. Кусок, которого тут нет, - ищи его имя grep'ом по `.claude/rules/`: заметки называют код, о
 котором говорят.
 
+**Несколько работающих вкладок** (`App`, `Desk`, `LiveFeed`, `forgetFeed`, `settledViews` в `Feed.tsx`,
+`tickDurations` в `feed/build.ts`, `sessionClosed` в `protocol.ts` и `ClaudeSessionHub.closeSession`,
+`SessionFanOutTest`, видимость `panelVisibility` в `ClaudePanel` и `App`, пауза в `Feed` и `base.css`) -
+parallel-tabs. Снимки проекта при совпавших началах и концах ходов - changed-files.
+
 **`webview/src/App.tsx`** (и `mobile/App.tsx`, где заметка говорит «в обоих `App`»):
 - `reuseMessage`, `intoField` - message-reuse
 - `queueEdits`, `takeBackQueued`, `case 'queuedTaken'`, `before` в `intoTheQueue` - queue-edit

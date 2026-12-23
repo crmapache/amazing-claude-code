@@ -9,6 +9,37 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.79] - 2026-12-22
+
+- Fixed: answering or writing from a phone into a tab that had been closed at the desk opened a new conversation, one that began with your answer and knew nothing about the question. A phone that was offline while the tab was closed went on showing it with the question still open. Now that chat is cleared on the phone when it reconnects, and nothing sent to a closed tab opens a new one: a message stays on the phone as "Not delivered" with Retry.
+- Added: if the tab closes before your answer to a question arrives from the phone, the phone says that the answer was not sent and shows its text, so you can copy it. The notice appears on any screen of the phone.
+- Fixed: a message queued from the phone could be lost if the tab was closed at the very moment the message was leaving the queue. It now comes back with the tab when you open the tab again, and waits for your next message.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.78] - 2026-12-22
+
+- Fixed: several conversations working at once loaded the processor more than they had to, and the longer the open chat, the worse it got. Every piece of an answer in any tab made the whole panel update, the open chat included, even when nothing in it had changed. Now a tab in the background leaves the open chat alone, and a growing answer no longer goes through the messages above it. In our test on a Mac with four long chats writing at once, WebStorm, the panel and Claude Code together took about 70% of one processor core instead of 98%. With short chats there is little difference.
+- Fixed: a closed panel kept drawing. The built-in browser is not told that its tool window was hidden, so it went on typing out answers and moving the indicators where nobody could see them. Now it pauses while the panel is hidden and shows everything that has arrived the moment you open it; the conversations themselves, sounds and questions carry on as before. In the same test this took the load with the panel closed from 69% of a core to 19%.
+- Fixed: to list the files a turn changed, every tab scanned the project with git on its own at the start and at the end of a turn. Tabs of one project that start or finish together now share a scan, so they also wait less before the turn begins.
+- Fixed: the messages of a closed tab stayed in memory until the panel was reloaded if the tab had pinned messages or was closed from another window.
+- Fixed: the model menu named outdated versions. It offered Opus 5, Fable 5.1, Sonnet 5 and Haiku 4.5 while the button under it said 5.6, 5.2, 5.6 and 5.5 for the same choices; the right model ran, only the text was wrong. The version now comes from Claude Code's own list, so a new model needs no update of the plugin. It is also read from the names used by Amazon Bedrock, Google Vertex AI and proxies, and the button no longer shortens Opus 4.5 to Opus 4 on Vertex AI.
+- Fixed: with several accounts, the model lists for new chats, in the settings and on a paired phone, could come from another account. They now always belong to the account a new chat will run on.
+- Fixed: on Google Vertex AI, a conversation opened from the history could start on the default model instead of its own, because Vertex AI writes the date in a model's name differently from the answers it signs.
+- Fixed: on the phone, you could not switch between two addresses of the same model, for example in two regions, and the new chat form could send a model that was no longer in the list.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.77] - 2026-12-21
+
+- Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on, 8.23.4. That release closes two published security advisories. One of them concerns a relay directly: a client that sent a message in a great many tiny pieces could keep the relay busy for seconds at a time, and everybody else's messages waited; the other is about compressed messages, which the relay does not accept. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
+
+## [0.13.76] - 2026-12-18
+
+- Changed: a small internal update with no visible effect. Voice input listens in the language picked in its settings, and that choice goes to Deepgram as a language code. New tests now check the list of languages the settings offer: a saved choice is used only while the list still offers it, and anything else, including no choice at all, is heard as English; every language is listed once, in a fixed order, under a code written the way Deepgram takes it, with its own name and its English one. The plugin's own code is unchanged. The plugin works exactly as before.
+
+## [0.13.75] - 2026-12-16
+
+- Changed: a small internal cleanup with no visible effect. When rewriting a prompt or a search by the model fails, the panel shows what Claude Code said as a single line, cut short if it runs long. The two features did this with their own copies of the same code; they now share one, and each keeps its own length limit and its own message for a failure that came with no words. New tests check that shortening on its own. The plugin works exactly as before.
+
 ## [0.13.74] - 2026-12-14
 
 - Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on. That release closes published security advisories about ways a malicious client could make a relay run out of memory or crash. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
@@ -1220,7 +1251,12 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...HEAD
+[0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79
+[0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
+[0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
+[0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
+[0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
 [0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
 [0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
 [0.13.72]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...0.13.72
