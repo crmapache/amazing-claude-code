@@ -212,6 +212,12 @@ describe('a walk past the loaded part', () => {
     expect(landing(loaded('x', 'y'), { first: 'c', short: 1 })).toBeUndefined()
     expect(landing([], { first: 'c', short: 1 })).toBeUndefined()
   })
+
+  it('counts from the end of what came when nothing was loaded to walk from', () => {
+    expect(landing(loaded('a', 'b', 'c'), { first: undefined, short: 1 })).toBe(2)
+    expect(landing(loaded('a', 'b', 'c'), { first: undefined, short: 7 })).toBe(0)
+    expect(landing([], { first: undefined, short: 1 })).toBeUndefined()
+  })
 })
 
 describe('the wheel over the timeline', () => {

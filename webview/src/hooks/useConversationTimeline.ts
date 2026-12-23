@@ -24,7 +24,7 @@ export const useTimelinePrompts = (items: readonly FeedItem[], pins: readonly st
 export interface TimelinePlace {
   /** The visible part of the feed: under the pinned strip, above the input field. */
   height: number
-  /** The prompt being read, as an index into the loaded ones. */
+  /** The prompt being read, as an index into the loaded ones - below zero while none is loaded. */
   active: number
 }
 
@@ -41,6 +41,7 @@ export interface FeedScroll {
 
 /** Where the feed was left by a prompt being gone to. */
 export interface ParkedFeed {
+  row: HTMLElement
   top: number
   /** That was the feed's end: it could not be scrolled any further. */
   atEnd: boolean
@@ -143,7 +144,7 @@ export const useTimelinePlace = (
   )
 
   const place = useMemo(() => {
-    if (!read || prompts.length === 0) return undefined
+    if (!read) return undefined
     const at = prompts.findIndex((prompt) => prompt.item.id === read.id)
     return { height: read.height, active: at < 0 ? prompts.length - 1 : at }
   }, [read, prompts])

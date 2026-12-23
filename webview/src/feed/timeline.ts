@@ -94,9 +94,9 @@ export const chevronStep = (capacity: number): number => Math.max(1, Math.floor(
 
 /** A walk past the first loaded prompt, waiting for the page it asked for. */
 export interface TimelineWait {
-  /** The first loaded prompt at the moment of asking. */
-  first: string
-  /** How many prompts above it the walk was going to. */
+  /** The first loaded prompt at the moment of asking, or undefined when what is loaded holds none. */
+  first: string | undefined
+  /** How many prompts above it the walk was going to - above everything loaded, when there is none. */
   short: number
 }
 
@@ -108,7 +108,7 @@ export interface TimelineWait {
  * that was asked about any more - the reading then stays where it is.
  */
 export const landing = (prompts: readonly TimelinePrompt[], { first, short }: TimelineWait): number | undefined => {
-  const added = prompts.findIndex((prompt) => prompt.item.id === first)
+  const added = first === undefined ? prompts.length : prompts.findIndex((prompt) => prompt.item.id === first)
   return added > 0 ? Math.max(0, added - short) : undefined
 }
 

@@ -114,20 +114,21 @@ export const ConversationTimeline = memo(
 
     const step = (by: number) => {
       rest()
-      if (prompts.length === 0) return
       // The same way again while its page is on its way: that walk is already being made.
       if (by < 0 && wait.current) return
 
-      const from = current()
+      // A turn long enough fills the whole opening page with its answers, and leaves no prompt to walk from.
+      const from = Math.max(current(), 0)
       const target = from + by
       if (target < 0 && loadable) {
-        wait.current = { first: prompts[0].item.id, short: -target }
+        wait.current = { first: prompts[0]?.item.id, short: -target }
         setWaiting(true)
         onLoadEarlier?.()
         return
       }
 
       giveUp()
+      if (prompts.length === 0) return
       // Down from the last prompt leads nowhere: its own top is above whoever is reading the answer to it.
       if (by > 0 && from === prompts.length - 1) return
       go(Math.min(Math.max(target, 0), prompts.length - 1))
@@ -159,9 +160,7 @@ export const ConversationTimeline = memo(
     const active = place?.active ?? 0
     const capacity = timelineCapacity((place?.height ?? 0) - EDGE_PX * 2, ROW_PX, count, midway)
     const { start, end } = timelineWindow(count, capacity, active)
-    const { slides, from, to } = useSlide({ start, end }, place ? `${prompts[0].item.id}:${capacity}` : '')
-
-    if (!shown || !place || start === end) return null
+    const { slides, from, to } = useSlide({ start, end }, place ? `${prompts[0]?.item.id}:${capacity}` : '')
 
     const numberOf = (index: number): number | undefined => (before === undefined ? undefined : before + index + 1)
 
@@ -169,6 +168,9 @@ export const ConversationTimeline = memo(
     const goesOnBelow = end < count
     // A beginning that is no longer kept is above all the same, but there is nowhere for a chevron to lead.
     const leadsAbove = start > 0 || loadable
+    // With no dot at all the chevron still stands: the messages are there, only further up than what is loaded.
+    if (!shown || !place || capacity === 0 || (count === 0 && !leadsAbove)) return null
+
     // The row kept under the dots for the chevron - see timelineCapacity.
     const bottom = EDGE_PX + (goesOnAbove || goesOnBelow ? ROW_PX : 0)
     // The axis runs from dot to dot, and on to the edge where the conversation does. A single dot has nothing to
@@ -182,7 +184,7 @@ export const ConversationTimeline = memo(
       const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
       if (!row) return
       if (row.dataset.step) {
-        step(Number(row.dataset.step) * chevronStep(capacity))
+        step(Number(row.dataset.step) * (count === 0 ? 1 : chevronStep(capacity)))
         return
       }
       const index = prompts.findIndex((prompt) => prompt.item.id === row.dataset.prompt)

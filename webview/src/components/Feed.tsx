@@ -496,6 +496,10 @@ export const Feed = ({
       return
     }
 
+    // The message it was left at is gone - the conversation was cleared, or cut back past it. Nothing scrolls
+    // when that happens at the very top, and nothing else would ever let the feed follow an answer again.
+    if (parked.current && !parked.current.row.isConnected) parked.current = undefined
+
     if (parked.current) {
       setStuck(isAtBottom(element))
       return
@@ -643,16 +647,27 @@ export const Feed = ({
   const unread =
     anchor !== undefined && seenAt < 0 ? 0 : rows.slice(seenAt + 1).filter((item) => item.kind !== 'user').length
 
+  /**
+   * The person has asked for a place in the feed, and whatever else was holding it or about to move it is
+   * overruled: a row held where it was pressed (see [holdPressed]) would pull the feed back on the next growth
+   * of any card, and a jump still waiting for its page would take the reading away later.
+   *
+   * The timeline is told to look again, because the feed may already stand where it was asked to go: it does
+   * not scroll then, and the message picked before would stay the active one.
+   */
+  const letGo = useCallback(() => {
+    held.current = null
+    parked.current = undefined
+    timelineRef.current?.giveUp()
+    timelineRef.current?.measure()
+    onNavigate?.()
+  }, [onNavigate])
+
   const jumpToBottom = () => {
     const element = view.current
     if (!element) return
 
-    // Whatever was being held in place has just been overruled by a person asking for the end
-    // (see [holdPressed]): left standing, the pin would pull the feed back out of the bottom on the
-    // next growth of any card.
-    held.current = null
-    parked.current = undefined
-    timelineRef.current?.giveUp()
+    letGo()
     stick.current = true
     setStuck(true)
     element.scrollTop = element.scrollHeight
@@ -718,11 +733,7 @@ export const Feed = ({
     const row = element?.querySelector<HTMLElement>(`[data-acc-id="${CSS.escape(rowId)}"]`)
     if (!element || !row) return false
 
-    // The same reason as in [jumpToBottom]: a jump asked for by hand outranks any pinned row, including
-    // the one this feed restored itself to a moment ago.
-    held.current = null
-    parked.current = undefined
-    timelineRef.current?.giveUp()
+    letGo()
     stick.current = false
     setStuck(false)
     element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight * 0.3
@@ -730,7 +741,7 @@ export const Feed = ({
     // instead of letting the first jump's timer put the light out under the second.
     setLit({ row: rowId, at: performance.now() })
     return true
-  }, [])
+  }, [letGo])
 
   useLayoutEffect(() => {
     if (!focus) return
@@ -902,18 +913,16 @@ export const Feed = ({
       const element = view.current
       if (!element) return
 
-      // The same reason as in [jumpToBottom].
-      held.current = null
+      letGo()
       const line = pinsHeight + (element.clientHeight - pinsHeight) * READING_LINE
       element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - line
 
       const atBottom = isAtBottom(element)
       stick.current = last && atBottom
-      parked.current = stick.current ? undefined : { top: element.scrollTop, atEnd: atBottom }
+      parked.current = stick.current ? undefined : { row, top: element.scrollTop, atEnd: atBottom }
       setStuck(atBottom)
-      onNavigate?.()
     },
-    [pinsHeight, onNavigate],
+    [pinsHeight, letGo],
   )
   const timelineScroll = useMemo<FeedScroll>(() => ({ view, bring: bringPrompt, parked, shifted }), [bringPrompt])
 
