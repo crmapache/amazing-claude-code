@@ -938,19 +938,19 @@ export const ko: Dict = {
   },
 
   models: {
-    default: { label: '기본 (권장)', sub: '이 세션이 시작할 때의 모델을 씁니다.' },
-    opus: { sub: 'Opus 5 · 일상 작업부터 복잡한 작업까지 최선' },
+    default: { label: '기본 (권장)', sub: 'Claude Code의 기본 모델을 써요.' },
+    opus: { sub: '일상 작업부터 복잡한 작업까지 최선' },
     opus1m: {
       label: 'Opus (100만 컨텍스트)',
-      sub: 'Opus 5, 100만 컨텍스트 · 큰 코드베이스에서의 긴 세션에 적합',
+      sub: '큰 코드베이스에서의 긴 세션에 적합',
     },
-    fable: { sub: 'Fable 5.1 · 가장 어렵고 오래 걸리는 작업' },
-    sonnet: { sub: 'Sonnet 5 · 반복 작업에 효율적' },
+    fable: { sub: '가장 어렵고 오래 걸리는 작업' },
+    sonnet: { sub: '반복 작업에 효율적' },
     sonnet1m: {
       label: 'Sonnet (100만 컨텍스트)',
-      sub: 'Sonnet 5, 100만 컨텍스트 · 큰 코드베이스에서의 긴 세션에 적합',
+      sub: '큰 코드베이스에서의 긴 세션에 적합',
     },
-    haiku: { sub: 'Haiku 4.5 · 짧은 답이라면 가장 빠름' },
+    haiku: { sub: '짧은 답이라면 가장 빠름' },
     opusplan: { label: 'Opus 계획 모드', sub: '계획 모드는 Opus, 나머지는 Sonnet' },
     unavailable: '사용할 수 없음',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1739,6 +1739,7 @@ export const ko: Dict = {
     decision: {
       planWaiting: '계획이 기다리고 있어요',
       questionOf: (n, total) => `질문 ${n}/${total}`,
+      tabClosed: { title: '탭이 닫혔어요', message: '답변을 보내지 못했어요.' },
       nothingWaiting: '여기서 기다리는 건 이제 없어요.',
       openConversation: '대화 열기',
       nextQuestion: '다음 질문',

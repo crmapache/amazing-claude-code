@@ -91,6 +91,8 @@ interface FeedProps {
   /** The chunks of a thought that have arrived but have not yet gathered into a finished thinking block. */
   streamingThinking: string
   streaming: boolean
+  /** The IDE has hidden its window. The conversation continues without the per-frame reveal. */
+  paused?: boolean
   streamStatus: string
   /**
    * The status line speaks not about work but about waiting out someone else's breakage - a failed API
@@ -245,6 +247,7 @@ export const Feed = ({
   streamingId,
   streamingThinking,
   streaming,
+  paused = false,
   streamStatus,
   statusStalled,
   cards,
@@ -312,7 +315,15 @@ export const Feed = ({
    * back at itself must not show while it streams either - see spokenAnswer, and the same call in
    * applyAssistant for the finished block.
    */
-  const { text: pacedText } = useSmoothStream(spokenAnswer(streamingText), { done: !streaming, unit: REVEAL_UNIT })
+  const spoken = useMemo(() => spokenAnswer(streamingText), [streamingText])
+  const { text: pacedText, reset } = useSmoothStream(spoken, { done: !streaming, unit: REVEAL_UNIT })
+  // Stop the pacer on hide and on each occasional update while hidden. On return, put the cursor
+  // straight at the latest text before paint. Only words that arrive afterwards should animate.
+  const wasPaused = useRef(false)
+  useLayoutEffect(() => {
+    if (paused || wasPaused.current) reset(spoken)
+    wasPaused.current = paused
+  }, [paused, spoken, reset])
 
   /**
    * The printing thought and answer live in the same list as everything else rather than as separate
@@ -327,26 +338,23 @@ export const Feed = ({
    */
   const openThink = streamingThinking ? openThought(settled) : -1
 
-  const rows: FeedRowItem[] = [
-    ...settled.map((item, index) =>
-      index === openThink && item.kind === 'think'
-        ? { ...item, thoughts: [...item.thoughts, streamingThinking], pending: true }
-        : item,
-    ),
-    ...(streamingThinking && openThink < 0
-      ? [{ id: 'streaming-think', kind: 'think' as const, thoughts: [streamingThinking], pending: true }]
-      : []),
-    ...(pacedText
-      ? [
-          {
-            id: streamingId ?? 'streaming',
-            kind: 'text' as const,
-            paragraphs: parseParagraphs(pacedText),
-            source: pacedText,
-          },
-        ]
-      : []),
-  ]
+  const rows = useMemo(() => {
+    if (!streamingThinking && !pacedText) return settled
+
+    const next = settled.slice()
+    if (streamingThinking) {
+      const thought = next[openThink]
+      if (thought?.kind === 'think') {
+        next[openThink] = { ...thought, thoughts: [...thought.thoughts, streamingThinking], pending: true }
+      } else {
+        next.push({ id: 'streaming-think', kind: 'think', thoughts: [streamingThinking], pending: true })
+      }
+    }
+    if (pacedText) {
+      next.push({ id: streamingId ?? 'streaming', kind: 'text', paragraphs: parseParagraphs(pacedText), source: pacedText })
+    }
+    return next
+  }, [settled, streamingThinking, openThink, pacedText, streamingId])
 
   /**
    * The lists of changed files a message has been written after. They stay as a record - the rows still open
@@ -588,10 +596,10 @@ export const Feed = ({
   }, [stuck, settledTailId])
 
   const anchor = seenId.current
-  const seenAt = anchor === undefined ? -1 : rows.findIndex((row) => row.id === anchor)
+  const seenAt = stuck || anchor === undefined ? -1 : rows.findIndex((row) => row.id === anchor)
   /** The anchor is gone from the feed (a plan card decided, an error dismissed): claim nothing unread. */
   const unread =
-    anchor !== undefined && seenAt < 0 ? 0 : rows.slice(seenAt + 1).filter((item) => item.kind !== 'user').length
+    stuck || (anchor !== undefined && seenAt < 0) ? 0 : rows.slice(seenAt + 1).filter((item) => item.kind !== 'user').length
 
   const jumpToBottom = () => {
     const element = view.current
@@ -841,6 +849,57 @@ export const Feed = ({
   const pinnedItems = useMemo(() => pinnedRows(rows, pins ?? [], savedPins), [rows, pins, savedPins])
   const pinsFull = (pins?.length ?? 0) >= PIN_LIMIT
 
+  // Reuse the row elements themselves. Memoizing just ItemView still built every wrapper and compared
+  // every card's props on every frame. Keep a single keyed list so settling an answer preserves its DOM.
+  const rowView = useCallback(
+    (item: FeedRowItem) => (
+      <div
+        key={item.id}
+        className={item.id === litRow ? `${s.row} ${s.rowLit}` : s.row}
+        data-acc-row=""
+        data-acc-id={item.id}
+      >
+        <ItemView
+          item={item}
+          cards={folding}
+          lastPendingId={item.kind === 'toolGroup' ? lastPendingId : undefined}
+          waiting={item.kind === 'task' && waitingAgents.has(item.id)}
+          awaitingPlan={item.kind === 'plan' && streaming}
+          onPlanDecision={onPlanDecision}
+          onDismissError={onDismissError}
+          onOpenLink={onOpenLink}
+          signIn={signIn}
+          onSettingSources={onSettingSources}
+          onTerminal={onTerminal}
+          onRevertChanges={closedChanges.has(item.id) ? undefined : onRevertChanges}
+          projectRoot={projectRoot}
+          onReuse={onReuse}
+          onRewind={onRewind}
+          onLoadEarlier={onLoadEarlier}
+          onOpenConversation={onOpenConversation}
+          userLabel={userLabel}
+          onPin={onPin}
+          pinned={pins ? isPinned(pins, item) : false}
+          pinsFull={pinsFull}
+          onActions={onActions}
+        />
+      </div>
+    ),
+    [
+      litRow, folding, lastPendingId, waitingAgents, streaming, onPlanDecision, onDismissError,
+      onOpenLink, signIn, onSettingSources, onTerminal, closedChanges, onRevertChanges, projectRoot,
+      onReuse, onRewind, onLoadEarlier, onOpenConversation, userLabel, onPin, pins, pinsFull, onActions,
+    ],
+  )
+  const settledViews = useMemo(() => settled.map(rowView), [settled, rowView])
+  const rowViews = useMemo(() => {
+    if (rows === settled) return settledViews
+    const next = settledViews.slice()
+    if (openThink >= 0) next[openThink] = rowView(rows[openThink]!)
+    for (let i = settled.length; i < rows.length; i++) next.push(rowView(rows[i]!))
+    return next
+  }, [settled, settledViews, rows, openThink, rowView])
+
   return (
     <div
       className={s.feedWrap}
@@ -891,39 +950,7 @@ export const Feed = ({
           </div>
         ) : null}
 
-        {rows.map((item) => (
-          <div
-            key={item.id}
-            className={item.id === litRow ? `${s.row} ${s.rowLit}` : s.row}
-            data-acc-row=""
-            data-acc-id={item.id}
-          >
-            <ItemView
-              item={item}
-              cards={folding}
-              lastPendingId={lastPendingId}
-              waitingAgents={waitingAgents}
-              awaitingPlan={streaming}
-              onPlanDecision={onPlanDecision}
-              onDismissError={onDismissError}
-              onOpenLink={onOpenLink}
-              signIn={signIn}
-              onSettingSources={onSettingSources}
-              onTerminal={onTerminal}
-              onRevertChanges={closedChanges.has(item.id) ? undefined : onRevertChanges}
-              projectRoot={projectRoot}
-              onReuse={onReuse}
-              onRewind={onRewind}
-              onLoadEarlier={onLoadEarlier}
-              onOpenConversation={onOpenConversation}
-              userLabel={userLabel}
-              onPin={onPin}
-              pinned={pins ? isPinned(pins, item) : false}
-              pinsFull={pinsFull}
-              onActions={onActions}
-            />
-          </div>
-        ))}
+        {rowViews}
 
         {/* The plan to carry on after a limit stands below everything said so far, where the next turn will
             begin: it is about what comes next, not about anything in the feed (see CarryOnRow). */}
@@ -986,8 +1013,8 @@ interface ItemViewProps {
   cards: CardState
   /** The id of the call genuinely awaiting permission right now (or undefined when there is none). */
   lastPendingId: string | undefined
-  /** The agent cards standing on a decision of theirs - see agentsWaiting. */
-  waitingAgents: ReadonlySet<string>
+  /** This agent is waiting for a decision - see agentsWaiting. */
+  waiting: boolean
   /** Whether a turn is running: whether the buttons under a plan are alive depends on it (see PlanCard). */
   awaitingPlan: boolean
   onPlanDecision: (itemId: string, decision: 'approve' | 'keepPlanning') => void
@@ -1021,21 +1048,14 @@ interface ItemViewProps {
 /**
  * A settled card does not change - and there is no reason to redraw it.
  *
- * While an answer is running, the feed updates every frame: the text arrives a couple of characters at a
- * time, and on every such portion React walks the whole list. Without this memoization every card of the
- * conversation would be reassembled along with the printing line - hundreds of nodes with markup, diffs
- * and command logs, whole, every time. Hence the stalls that made the panel fall behind what was
- * happening.
- *
- * This works precisely because everything else around it is stable: events are appended to the feed
- * without reassembling what already lies there (see reducePanel), while the cards' state and the handlers
- * keep their references (useCardState, App).
+ * A new tool result or timer can replace the list while leaving most items untouched. Give a card
+ * only its own waiting state, so that a new set of waiting agents leaves unrelated cards alone.
  */
 const ItemView = memo(({
   item,
   cards,
   lastPendingId,
-  waitingAgents,
+  waiting,
   awaitingPlan,
   onPlanDecision,
   onDismissError,
@@ -1104,7 +1124,7 @@ const ItemView = memo(({
           item={item}
           open={cards.isOpen(item.id)}
           onToggle={() => cards.toggle(item.id)}
-          waiting={waitingAgents.has(item.id)}
+          waiting={waiting}
         />
       )
 

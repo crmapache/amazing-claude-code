@@ -1226,16 +1226,16 @@ export const en = {
   },
 
   models: {
-    default: { label: 'Default (recommended)', sub: 'Use the model this session starts with.' },
-    opus: { sub: 'Opus 5 · Best for everyday, complex tasks' },
-    opus1m: { label: 'Opus (1M context)', sub: 'Opus 5 with 1M context · For long sessions with large codebases' },
-    fable: { sub: 'Fable 5.1 · The hardest and longest-running tasks' },
-    sonnet: { sub: 'Sonnet 5 · Efficient for routine tasks' },
+    default: { label: 'Default (recommended)', sub: 'Use the model Claude Code picks by default.' },
+    opus: { sub: 'Best for everyday, complex tasks' },
+    opus1m: { label: 'Opus (1M context)', sub: 'For long sessions with large codebases' },
+    fable: { sub: 'The hardest and longest-running tasks' },
+    sonnet: { sub: 'Efficient for routine tasks' },
     sonnet1m: {
       label: 'Sonnet (1M context)',
-      sub: 'Sonnet 5 with 1M context · For long sessions with large codebases',
+      sub: 'For long sessions with large codebases',
     },
-    haiku: { sub: 'Haiku 4.5 · Fastest for quick answers' },
+    haiku: { sub: 'Fastest for quick answers' },
     opusplan: { label: 'Opus Plan Mode', sub: 'Use Opus in plan mode, Sonnet otherwise' },
     unavailable: 'unavailable',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -2269,6 +2269,7 @@ export const en = {
     decision: {
       planWaiting: 'A plan is waiting',
       questionOf: (n: number, total: number): string => `Question ${n} of ${total}`,
+      tabClosed: { title: 'The tab is closed', message: 'Your reply wasn’t sent.' },
       nothingWaiting: 'Nothing is waiting for you here any more.',
       openConversation: 'Open the conversation',
       nextQuestion: 'Next question',
