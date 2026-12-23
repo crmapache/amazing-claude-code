@@ -1,5 +1,6 @@
 package io.github.crmapache.amazingclaudecode.claude
 
+import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.io.PrintStream
@@ -22,10 +23,19 @@ object FakeAgentProcess {
     /** Answers every line of its input with [HEARD], saying whether it was a control request or a message. */
     const val ECHO = "echo"
 
-    /** [ECHO], but only after a while of reading nothing - writes into it stand in the pipe meanwhile. */
+    /** [ECHO], but only once the file named after it exists - writes into it stand in the pipe until then. */
     const val LATE_ECHO = "late-echo"
 
-    /** The subtype of the line [FLOOD] answers every line of its input with. */
+    /** Closes its input at once and stays up: a write into it fails while the process is still there. */
+    const val SHUT = "shut"
+
+    /**
+     * Launched the way the CLI is, with its arguments after this one: [DEAF] when they ask for a conversation, gone at
+     * once for anything else (a look at `--help`).
+     */
+    const val CLI = "cli"
+
+    /** The subtype of the line [FLOOD], [ECHO] and [LATE_ECHO] answer every line of their input with. */
     const val HEARD = "heard"
 
     /** A turn's end, as the stream says it. */
@@ -45,9 +55,14 @@ object FakeAgentProcess {
             TWO_CHUNKS -> twoChunks(out)
             ECHO -> echo(out)
             LATE_ECHO -> {
-                Thread.sleep(3_000)
+                while (!File(args[1]).exists()) Thread.sleep(20)
                 echo(out)
             }
+            SHUT -> {
+                System.`in`.close()
+                Thread.sleep(Long.MAX_VALUE)
+            }
+            CLI -> if ("--input-format" in args) Thread.sleep(Long.MAX_VALUE)
         }
     }
 
