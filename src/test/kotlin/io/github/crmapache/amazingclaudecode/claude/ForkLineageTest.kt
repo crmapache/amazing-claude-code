@@ -230,14 +230,15 @@ class ForkLineageTest {
         assertEquals(2, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 2).promptsAbove)
     }
 
-    // The panel numbers on from the messages above the page. A command's wrapper is no message of the person, and
-    // is told by where it stands in the raw line - the page's own lines have it elsewhere (see normalizeContent).
+    // The panel numbers on from the messages above the page. A reminder the CLI writes in the person's name is no
+    // message of theirs, and is told by where it stands in the raw line - the page's own lines have it elsewhere
+    // (see normalizeContent).
     @Test
     fun `a page counts the messages above it by the same rule as the whole`() {
         val lines = listOf(
             asked("q1", null, "FIRST"),
             replied("r1", "q1", "ok first"),
-            asked("w1", "r1", "<command-name>/model</command-name>"),
+            asked("w1", "r1", "<system-reminder>mind the tests</system-reminder>"),
             asked("q2", "w1", "SECOND"),
             replied("r2", "q2", "ok second"),
         )
