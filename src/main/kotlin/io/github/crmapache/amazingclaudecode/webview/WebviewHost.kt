@@ -730,8 +730,9 @@ internal class WebviewHost(
 
         private fun createBrowser(): JBCefBrowser {
             loadProxySettings()
+            // Never windowed: an in-process JCEF would honour it and draw the browser over undocked tool windows.
             return JBCefBrowser.createBuilder()
-                .setOffScreenRendering(false)
+                .setOffScreenRendering(true)
                 .build()
         }
 
