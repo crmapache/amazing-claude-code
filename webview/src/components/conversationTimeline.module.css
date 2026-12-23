@@ -222,6 +222,7 @@
 }
 
 .clip,
+.stepIcon,
 .more,
 .pin {
   flex: none;

@@ -253,7 +253,12 @@ export const ConversationTimeline = memo(
         {open ? (
           <Summary bottom={goesOnBelow ? EDGE_PX : bottom}>
             {lineAbove ? (
-              <StepLine way={-1} text={waiting ? t.feed.timelineLoading : t.feed.timelineEarlier} hot={hot === '-1'} />
+              <StepLine
+                way={-1}
+                text={waiting ? t.feed.timelineLoading : t.feed.timelineEarlier}
+                hot={hot === '-1'}
+                waiting={waiting}
+              />
             ) : null}
             <div className={s.lines} style={{ height: (end - start) * ROW_PX }}>
               {/* The room of the lines not drawn is kept, or the ones that are would jump as the slide drops a few. */}
@@ -369,19 +374,23 @@ const Chevron = ({ way, bottom, label, hot, waiting = false }: ChevronProps) => 
       aria-label={label}
       {...pastMenu}
     >
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path
-          d={way < 0 ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <ChevronIcon way={way} size={14} />
     </button>
   )
 }
+
+const ChevronIcon = ({ way, size, className }: { way: -1 | 1; size: number; className?: string }) => (
+  <svg className={className} viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+    <path
+      d={way < 0 ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
 
 /**
  * The summary's box. It never narrows while it is open: its lines change under a walk, and an edge following the
@@ -427,8 +436,16 @@ const SummaryLine = memo(({ item, place, active, hot, pinned }: SummaryLineProps
   )
 })
 
+interface StepLineProps {
+  way: -1 | 1
+  text: string
+  hot: boolean
+  /** Its page is on its way. */
+  waiting?: boolean
+}
+
 /** The summary's line at the height of a chevron, and the same press. */
-const StepLine = ({ way, text, hot }: { way: -1 | 1; text: string; hot: boolean }) => (
+const StepLine = ({ way, text, hot, waiting = false }: StepLineProps) => (
   <button
     type="button"
     tabIndex={-1}
@@ -436,6 +453,7 @@ const StepLine = ({ way, text, hot }: { way: -1 | 1; text: string; hot: boolean 
     data-step={way}
     {...pastMenu}
   >
+    <ChevronIcon way={way} size={12} className={waiting ? `${s.stepIcon} ${s.chevronWaiting}` : s.stepIcon} />
     <span className={s.excerpt}>{text}</span>
   </button>
 )
