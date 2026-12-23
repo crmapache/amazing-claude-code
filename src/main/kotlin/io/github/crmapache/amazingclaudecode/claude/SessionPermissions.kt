@@ -218,7 +218,11 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             // conversations, and someone else's answer in someone else's feed is not a rescue but a
             // second breakage.
             thisLogger().info("No plan waiting for a decision: $itemId")
-            if (message.isNotBlank()) hub.prompt(sessionId, message)
+            // Only into a tab that is there (intoOpenTab). A card on a phone can outlive its tab, and a message for a
+            // missing tab opened a new one - a conversation that starts with a remark about a plan it never saw.
+            if (message.isNotBlank()) {
+                hub.prompt(sessionId, message, intoOpenTab = true)
+            }
             return
         }
 
@@ -317,7 +321,12 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             if (recentlyResolved.containsKey(itemId)) return
 
             thisLogger().info("No question waiting for an answer: $itemId")
-            if (fallbackText.isNotBlank()) hub.prompt(sessionId, fallbackText)
+            // Only into a tab that is there (intoOpenTab). A phone away while the tab was answered and closed came back
+            // still showing the question; its answer, sent as a message for the missing tab, opened a new one - a
+            // conversation that started with "question / answer" and knew nothing of either (see remote-access.md).
+            if (fallbackText.isNotBlank()) {
+                hub.prompt(sessionId, fallbackText, intoOpenTab = true)
+            }
             return
         }
 
