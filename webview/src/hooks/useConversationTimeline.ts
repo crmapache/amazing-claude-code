@@ -39,8 +39,6 @@ export interface FeedScroll {
   bring: (row: HTMLElement, last: boolean) => void
   /** Set for as long as the feed stands where [bring] left it. */
   parked: RefObject<ParkedFeed | undefined>
-  /** The offset the feed last gave itself to keep the reading in place under something added above it. */
-  shifted: RefObject<number | undefined>
 }
 
 /** Where the feed was left by a prompt being gone to. */
@@ -65,7 +63,7 @@ export interface ParkedFeed {
  * on the last screen cannot all reach the reading line, and each of them still has to be reachable.
  */
 export const useTimelinePlace = (
-  { view, bring, parked, shifted }: FeedScroll,
+  { view, bring, parked }: FeedScroll,
   prompts: readonly TimelinePrompt[],
   pinsHeight: number,
   /** The feed has scrolled, [byHand] or by something that leaves the reading where it was. */
@@ -78,6 +76,12 @@ export const useTimelinePlace = (
   const frame = useRef(0)
   const scrolled = useRef(false)
   const wasAtBottom = useRef(true)
+  /**
+   * Where the message being read stood on screen when last looked at. A scroll that leaves it there is nobody's:
+   * the feed makes up for a page or a pin put above the reading, and the browser does the same by itself for
+   * anything there that changes its height - the mark over the feed alone, on becoming "loading".
+   */
+  const stood = useRef<{ row: Element; top: number } | undefined>(undefined)
 
   /** The prompt gone to, while it holds - see above. */
   const aimed = useRef<string | undefined>(undefined)
@@ -92,7 +96,8 @@ export const useTimelinePlace = (
     const atBottom = isAtBottom(element)
     // A feed following an answer being printed scrolls all the time, and nobody has scrolled it.
     if (scrolled.current && !(atBottom && wasAtBottom.current)) {
-      const kept = shifted.current !== undefined && Math.abs(element.scrollTop - shifted.current) < 1
+      const { row, top } = stood.current ?? {}
+      const kept = row?.isConnected && Math.abs(row.getBoundingClientRect().top - top!) < 1
       onScrolled(!parked.current && !kept)
     }
     scrolled.current = false
@@ -109,6 +114,10 @@ export const useTimelinePlace = (
     if (!parked.current || !prompts.some((prompt) => prompt.item.id === aimed.current)) aimed.current = undefined
     const id = aimed.current ?? (at === undefined ? undefined : prompts[at].item.id)
     latest.current = id
+
+    // A feed with no message of the person's in it has a page to wait for all the same.
+    const row = at === undefined ? element.querySelector('[data-acc-row]') : drawn[at]
+    stood.current = row ? { row, top: row.getBoundingClientRect().top } : undefined
 
     setRead((before) => (before && before.height === height && before.id === id ? before : { height, id }))
   }
@@ -167,6 +176,7 @@ export const useTimelinePlace = (
     if (!row) return
 
     bring(row, index === prompts.length - 1)
+    stood.current = { row, top: row.getBoundingClientRect().top }
     const { id } = prompts[index].item
     aimed.current = id
     latest.current = id

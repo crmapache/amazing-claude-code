@@ -422,13 +422,10 @@ export const Feed = ({
    * on purpose, and an answer printing below would drag it away with the very next word.
    */
   const parked = useRef<ParkedFeed | undefined>(undefined)
-  /** The offset the feed last gave itself to keep the reading in place - see [shiftTo]. */
-  const shifted = useRef<number | undefined>(undefined)
 
   /** Scrolls by what was added above the reading, which leaves it where it was - and the timeline's place with it. */
   const shiftTo = useCallback((element: HTMLElement, top: number) => {
     element.scrollTop = top
-    shifted.current = element.scrollTop
     if (parked.current) parked.current = { ...parked.current, top: element.scrollTop }
   }, [])
 
@@ -924,7 +921,7 @@ export const Feed = ({
     },
     [pinsHeight, letGo],
   )
-  const timelineScroll = useMemo<FeedScroll>(() => ({ view, bring: bringPrompt, parked, shifted }), [bringPrompt])
+  const timelineScroll = useMemo<FeedScroll>(() => ({ view, bring: bringPrompt, parked }), [bringPrompt])
 
   useImperativeHandle(navigation, () => ({
     step: (by) => timelineRef.current?.step(by),
