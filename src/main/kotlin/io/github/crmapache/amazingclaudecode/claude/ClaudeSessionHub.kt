@@ -50,6 +50,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -277,6 +278,10 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      */
     fun followChosenAccount() {
         conversations.switchAllTo()
+        // An empty tab got its account on attach but has no session to announce the change.
+        for (tab in tabs.tabs()) {
+            if (conversations.model(tab.id) == null) sendAccount(tab.id, conversations.accountOf(tab.id))
+        }
         if (scenariosDesk.isInitialized()) scenarios.followAccount()
     }
 
@@ -379,6 +384,14 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * every time either of them appears.
      */
     private val projectCache = ConcurrentHashMap<String, String>()
+
+    /** Each account can answer list_models, including one the user hasn't switched to. */
+    private val modelCatalogues = ConcurrentHashMap<String, JsonObject>()
+
+    private fun dropForgottenCatalogues() {
+        val registry = ClaudeAccounts.getInstance()
+        modelCatalogues.keys.removeIf { !registry.canSelect(it) }
+    }
 
     /** How many devices are watching over the relay - see [noteRemoteWatchers]. */
     private val remoteWatchers = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1053,7 +1066,13 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
     /** A project-wide message: kept as the latest of its kind and sent to everyone. */
     fun broadcastProject(json: String) {
         val type = messageType(json)
-        if (type.isNotEmpty()) projectCache[type] = json
+        if (type == "accounts" || type == "models") dropForgottenCatalogues()
+        if (type == "models") {
+            val message = Json.parseToJsonElement(json) as JsonObject
+            val account = message.text("account")
+            if (!ClaudeAccounts.getInstance().canSelect(account)) return
+            modelCatalogues[account] = message
+        } else if (type.isNotEmpty()) projectCache[type] = json
 
         deliver(json)
     }
@@ -1383,6 +1402,13 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             modStates.clear(id)
             catalog.forgetCommands(id)
             locks.remove(id)
+            // An older strip (attach, for example) can arrive after a newer one. Tell the other windows
+            // explicitly which feed to release, before reopening can reuse its id. This is strip traffic
+            // like sessions, outside the journal and outside the phone's subscription to a sessionId.
+            deliver(buildJsonObject {
+                put("type", "sessionClosed")
+                put("tabId", id)
+            }.toString())
             tabs.close(id)
         } finally {
             closingTabs -= id
@@ -3813,14 +3839,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         )
     }
 
-    /**
-     * A project-wide fact as it was last sent, by its type - the model catalogue, for instance.
-     *
-     * Kept for whoever is not a client of this hub and still has to draw a screen out of these: the
-     * network agent builds a phone's list from them without joining the project as a client and being
-     * handed the whole feed for it (see RemoteAgent.inventoryBody).
-     */
-    fun projectFact(type: String): String? = projectCache[type]
+    /** The phone needs only the catalogue of the account that will pay for a new chat. */
+    fun modelsFor(account: String): JsonArray? = modelCatalogues[account]?.items("models")
 
     /** What a client should come back with after a break - see [attach]. */
     fun lastSeq(sessionId: String): Long = journal(sessionId).lastSeq()
@@ -3897,8 +3917,13 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * The project-wide facts a joining client is caught up with, in a fixed order: whoever draws them
      * needs the project itself before anything that refers to it.
      */
-    private fun projectMessages(): List<String> =
-        PROJECT_ORDER.mapNotNull { type -> projectCache[type] }
+    private fun projectMessages(): List<String> = buildList {
+        dropForgottenCatalogues()
+        for (type in PROJECT_ORDER) {
+            if (type == "models") modelCatalogues.values.mapTo(this) { it.toString() }
+            else projectCache[type]?.let { add(it) }
+        }
+    }
 
     /**
      * The `init` a joining client is handed, built again rather than replayed.

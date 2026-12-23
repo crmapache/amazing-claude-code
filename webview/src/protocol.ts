@@ -1378,6 +1378,8 @@ type ShellMessageBody =
    * the other side, where a second client can see them too.
    */
   | { type: 'sessions'; sessions: SessionInfo[] }
+  /** The IDE has discarded this tab's feed. A list without the tab is not proof of a close. */
+  | { type: 'sessionClosed'; tabId: string }
   /**
    * Which tab to put on screen: the one that was there when the panel was last closed or reloaded, empty
    * when there is none to name. Sent to the panel alone, right after `sessions` whenever it joins - and
@@ -2050,6 +2052,8 @@ type ShellMessageBody =
    * on the fly: the user may drag the panel to another side while it is open.
    */
   | { type: 'dockAnchor'; anchor: 'left' | 'right' | 'top' | 'bottom' }
+  /** From this IDE window alone. An offscreen browser does not know when its Swing component is hidden. */
+  | { type: 'panelVisibility'; showing: boolean }
   /**
    * A sound from the open tab did play: the person was away from it - the panel out of sight or the IDE's
    * window not the one in front (see the `sound` message's `onlyIfAway`). Only the shell can know that, and
