@@ -9,6 +9,13 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.79] - 2026-12-22
+
+- Fixed: answering or writing from a phone into a tab that had been closed at the desk opened a new conversation, one that began with your answer and knew nothing about the question. A phone that was offline while the tab was closed went on showing it with the question still open. Now that chat is cleared on the phone when it reconnects, and nothing sent to a closed tab opens a new one: a message stays on the phone as "Not delivered" with Retry.
+- Added: if the tab closes before your answer to a question arrives from the phone, the phone says that the answer was not sent and shows its text, so you can copy it. The notice appears on any screen of the phone.
+- Fixed: a message queued from the phone could be lost if the tab was closed at the very moment the message was leaving the queue. It now comes back with the tab when you open the tab again, and waits for your next message.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
 ## [0.13.78] - 2026-12-22
 
 - Fixed: several conversations working at once loaded the processor more than they had to, and the longer the open chat, the worse it got. Every piece of an answer in any tab made the whole panel update, the open chat included, even when nothing in it had changed. Now a tab in the background leaves the open chat alone, and a growing answer no longer goes through the messages above it. In our test on a Mac with four long chats writing at once, WebStorm, the panel and Claude Code together took about 70% of one processor core instead of 98%. With short chats there is little difference.
@@ -1244,7 +1251,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...HEAD
+[0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79
 [0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
 [0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
 [0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
