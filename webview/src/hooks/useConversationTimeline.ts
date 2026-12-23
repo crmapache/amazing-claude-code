@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { EARLIER_ROW } from '../feed/build'
 import { isAtBottom } from '../feed/place'
 import { READING_LINE, activePrompt, samePrompts, timelinePrompts, type TimelinePrompt } from '../feed/timeline'
 import type { FeedItem } from '../feed/types'
@@ -115,8 +116,9 @@ export const useTimelinePlace = (
     const id = aimed.current ?? (at === undefined ? undefined : prompts[at].item.id)
     latest.current = id
 
-    // A feed with no message of the person's in it has a page to wait for all the same.
-    const row = at === undefined ? element.querySelector('[data-acc-row]') : drawn[at]
+    // A feed with no message of the person's in it has a page to wait for all the same. Not by the mark over it:
+    // that one changes its height, and moves under the browser's own correction.
+    const row = at === undefined ? element.querySelector(`[data-acc-row]:not([data-acc-id="${EARLIER_ROW}"])`) : drawn[at]
     stood.current = row ? { row, top: row.getBoundingClientRect().top } : undefined
 
     setRead((before) => (before && before.height === height && before.id === id ? before : { height, id }))

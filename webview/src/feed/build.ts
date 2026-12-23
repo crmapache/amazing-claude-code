@@ -736,7 +736,7 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
 
   const rest = state.items.filter((item) => !(item.kind === 'checkpoint' && item.chip === EARLIER_CHIP))
   const mark: FeedItem[] = cursor
-    ? [{ id: 'earlier', kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
+    ? [{ id: EARLIER_ROW, kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
     : []
 
   return {
@@ -786,6 +786,7 @@ export const replayBoundary = (message: { cursor?: string; tail?: boolean }): st
 
 /** The mark over a feed that begins mid-conversation - a button wherever there is something to fetch. */
 const EARLIER_CHIP = 'EARLIER'
+export const EARLIER_ROW = 'earlier'
 
 /**
  * Whether this feed begins partway through its conversation - the mark above it says so.
