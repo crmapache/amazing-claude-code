@@ -180,9 +180,6 @@ export const ConversationTimeline = memo(
 
     // The row kept under the dots for the chevron - see timelineCapacity.
     const bottom = EDGE_PX + (goesOnAbove || goesOnBelow ? ROW_PX : 0)
-    // The axis runs from dot to dot, and on to the edge where the conversation does. A single dot has nothing to
-    // run to, and keeps a piece of it the height of its row.
-    const inset = count === 1 ? 0 : ROW_PX / 2
     // The line for the chevron above stands over the others only when they reach up to it.
     const lineAbove = leadsAbove && end - start === capacity
 
@@ -219,13 +216,8 @@ export const ConversationTimeline = memo(
           />
         ) : null}
         <div className={s.rail} style={{ bottom, height: capacity * ROW_PX }}>
-          <div
-            className={s.axis}
-            style={{
-              top: goesOnAbove ? 0 : (capacity - count) * ROW_PX + inset,
-              bottom: goesOnBelow ? 0 : inset,
-            }}
-          />
+          {/* From the top of the rail however few the dots are; down to the last one, or on where they go on. */}
+          <div className={s.axis} style={{ bottom: goesOnBelow ? 0 : ROW_PX / 2 }} />
           <div
             className={slides ? `${s.dots} ${s.sliding}` : s.dots}
             style={{ transform: `translateY(${(capacity - end) * ROW_PX}px)` }}
