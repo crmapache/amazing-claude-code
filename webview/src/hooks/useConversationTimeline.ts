@@ -263,8 +263,13 @@ export const useTimelineHover = (): TimelineHover => {
     if (!row) return
 
     setHot(row.dataset.prompt ?? row.dataset.step)
-    // Not from a chevron: it is pressed again and again, and the summary would open under the hand in between.
-    if (row.dataset.prompt === undefined) return
+    // Not from a chevron: it is pressed again and again, and the summary would open under the hand in between. That
+    // goes for a dot passed over on the way to it, whose wait is still running.
+    if (row.dataset.prompt === undefined) {
+      window.clearTimeout(timer.current)
+      timer.current = undefined
+      return
+    }
     timer.current ??= window.setTimeout(() => setOpen(true), OPEN_MS)
   }, [])
 
