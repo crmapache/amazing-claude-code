@@ -1962,6 +1962,7 @@ export const uk: Dict = {
     decision: {
       planWaiting: 'Чекає план',
       questionOf: (n, total) => `Питання ${n} з ${total}`,
+      tabClosed: { title: 'Вкладку закрито', message: 'Відповідь не надіслано.' },
       nothingWaiting: 'Тут вас більше нічого не чекає.',
       openConversation: 'Відкрити розмову',
       nextQuestion: 'Наступне питання',

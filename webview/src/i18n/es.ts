@@ -1748,6 +1748,7 @@ export const es: Dict = {
     decision: {
       planWaiting: 'Hay un plan esperando',
       questionOf: (n, total) => `Pregunta ${n} de ${total}`,
+      tabClosed: { title: 'La pestaña está cerrada', message: 'No se envió tu respuesta.' },
       nothingWaiting: 'Aquí ya no queda nada esperándote.',
       openConversation: 'Abrir la conversación',
       nextQuestion: 'Siguiente pregunta',

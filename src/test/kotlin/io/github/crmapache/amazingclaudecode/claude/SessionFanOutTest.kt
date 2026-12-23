@@ -759,6 +759,84 @@ class SessionFanOutTest : BasePlatformTestCase() {
         assertTrue(hub.arrived.first("phone-gone-on-the-way", "sent-once"))
     }
 
+    fun testAPhoneQueueEntryTakenJustBeforeCloseComesBackHeld() = closeDuringHandoff(reopenNow = false)
+
+    fun testAnImmediateReopenKeepsTheEntryHeldUntilTheNextTurn() = closeDuringHandoff(reopenNow = true)
+
+    private fun closeDuringHandoff(reopenNow: Boolean) {
+        val hub = hub()
+        val tab = "closing-after-take-$reopenNow"
+        hub.openSession(tab, parentId = null, title = "", quote = "")
+        status(hub, tab, SessionSnapshot.STATUS_RUNNING)
+        val phone = Recorder("sender-on-take")
+        hub.register(phone)
+        val closer = object : SessionClient {
+            override val id = "close-on-take"
+            override fun deliver(messages: List<String>) {
+                if (messages.any { "\"sessionId\":\"$tab\"" in it && "\"type\":\"queue\"" in it && "\"items\":[]" in it }) {
+                    hub.closeSession(tab, byPerson = true)
+                    if (reopenNow) hub.reopenTab(emptySet())
+                }
+            }
+        }
+        try {
+            hub.commands.handle(phone.id, buildJsonObject {
+                put("type", "queuePrompt")
+                put("sessionId", tab)
+                put("id", "first-in-flight")
+                put("text", "a queued message")
+            })
+            assertTrue(phone.received.any { "promptReceived" in it })
+            hub.register(closer)
+            phone.received.clear()
+            status(hub, tab, SessionSnapshot.STATUS_IDLE)
+            assertEquals(reopenNow, hub.tabs.contains(tab))
+            assertFalse(phone.received.any { "promptEcho" in it })
+            if (!reopenNow) hub.reopenTab(emptySet())
+            val queues = phone.received.filter { "first-in-flight" in it && "\"type\":\"queue\"" in it }
+            assertEquals(1, queues.size)
+            assertTrue("\"held\":true" in queues.single())
+        } finally {
+            hub.detach(closer.id)
+            hub.detach(phone.id)
+            if (hub.tabs.contains(tab)) hub.closeSession(tab)
+        }
+    }
+
+    fun testOnlyTheSenderHearsThatAClosedTabCouldNotTakeAnAnswer() {
+        val hub = hub()
+        val replies = CopyOnWriteArrayList<Pair<String, String>>()
+        val relay = object : SessionClient {
+            override val id = "relay-for-answers"
+            override fun deliver(messages: List<String>) = answerOne("everyone", messages)
+            override fun answerOne(asker: String, messages: List<String>) {
+                messages.forEach { replies += asker to it }
+            }
+        }
+        hub.register(relay)
+        try {
+            val answers = mapOf("askAnswer" to "Which fruit?\n\"Orange\"", "planDecision" to "Smaller steps")
+            for ((type, text) in answers) {
+                hub.commands.handle(relay.id, buildJsonObject {
+                    put("type", type)
+                    put("sessionId", "closed-before-answer")
+                    put("id", "card-$type")
+                    put(if (type == "askAnswer") "text" else "message", text)
+                }, asker = "phone-$type")
+            }
+            assertEquals(answers.map { (type, text) ->
+                "phone-$type" to buildJsonObject {
+                    put("type", "answerTabClosed")
+                    put("text", text)
+                }.toString()
+            }, replies)
+            assertTrue(hub.journalTail("closed-before-answer", 10, 10_000L).isEmpty())
+            assertFalse(hub.tabs.contains("closed-before-answer"))
+        } finally {
+            hub.detach(relay.id)
+        }
+    }
+
     /**
      * A conversation that has been wiped or replaced must not come back from the journal: the feed it
      * left describes something that no longer exists.

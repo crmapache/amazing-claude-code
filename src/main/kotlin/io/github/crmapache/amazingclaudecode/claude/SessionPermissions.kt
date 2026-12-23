@@ -207,7 +207,14 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      * conversation is allowed to do would be answering a question nobody there was asked. Starting one
      * of your own in any mode you like is a different act, and it is allowed.
      */
-    fun decidePlan(sessionId: String, itemId: String, decision: String, message: String = "", local: Boolean = true) {
+    fun decidePlan(
+        sessionId: String,
+        itemId: String,
+        decision: String,
+        message: String = "",
+        local: Boolean = true,
+        onTabClosed: (String) -> Unit = {},
+    ) {
         val pending = plans.remove(itemId)?.takeIf { awaited(it) } ?: run {
             if (recentlyResolved.containsKey(itemId)) return
 
@@ -220,9 +227,7 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             thisLogger().info("No plan waiting for a decision: $itemId")
             // Only into a tab that is there (intoOpenTab). A card on a phone can outlive its tab, and a message for a
             // missing tab opened a new one - a conversation that starts with a remark about a plan it never saw.
-            if (message.isNotBlank()) {
-                hub.prompt(sessionId, message, intoOpenTab = true)
-            }
+            if (message.isNotBlank() && !hub.prompt(sessionId, message, intoOpenTab = true)) onTabClosed(message)
             return
         }
 
@@ -314,7 +319,13 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      * answer goes as an ordinary next message: that is how the panel's answer behaved before questions
      * reached the agent at all.
      */
-    fun answerAsk(sessionId: String, itemId: String, answers: JsonObject, fallbackText: String) {
+    fun answerAsk(
+        sessionId: String,
+        itemId: String,
+        answers: JsonObject,
+        fallbackText: String,
+        onTabClosed: (String) -> Unit = {},
+    ) {
         val pending = asks.remove(itemId)?.takeIf { awaited(it) }
 
         if (pending == null) {
@@ -324,9 +335,7 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             // Only into a tab that is there (intoOpenTab). A phone away while the tab was answered and closed came back
             // still showing the question; its answer, sent as a message for the missing tab, opened a new one - a
             // conversation that started with "question / answer" and knew nothing of either (see remote-access.md).
-            if (fallbackText.isNotBlank()) {
-                hub.prompt(sessionId, fallbackText, intoOpenTab = true)
-            }
+            if (fallbackText.isNotBlank() && !hub.prompt(sessionId, fallbackText, intoOpenTab = true)) onTabClosed(fallbackText)
             return
         }
 

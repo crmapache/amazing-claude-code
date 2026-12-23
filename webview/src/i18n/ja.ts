@@ -1756,6 +1756,7 @@ export const ja: Dict = {
     decision: {
       planWaiting: '計画が待っています',
       questionOf: (n, total) => `質問 ${n}／${total}`,
+      tabClosed: { title: 'タブは閉じられています', message: '返信は送信されませんでした。' },
       nothingWaiting: 'ここで待っているものはもうありません。',
       openConversation: '会話を開く',
       nextQuestion: '次の質問',

@@ -2269,6 +2269,7 @@ export const en = {
     decision: {
       planWaiting: 'A plan is waiting',
       questionOf: (n: number, total: number): string => `Question ${n} of ${total}`,
+      tabClosed: { title: 'The tab is closed', message: 'Your reply wasn’t sent.' },
       nothingWaiting: 'Nothing is waiting for you here any more.',
       openConversation: 'Open the conversation',
       nextQuestion: 'Next question',

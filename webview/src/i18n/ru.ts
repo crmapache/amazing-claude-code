@@ -1921,6 +1921,7 @@ export const ru: Dict = {
     decision: {
       planWaiting: 'Ждёт план',
       questionOf: (n, total) => `Вопрос ${n} из ${total}`,
+      tabClosed: { title: 'Вкладка закрыта', message: 'Ответ не отправлен.' },
       nothingWaiting: 'Здесь вас больше ничего не ждёт.',
       openConversation: 'Открыть разговор',
       nextQuestion: 'Следующий вопрос',

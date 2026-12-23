@@ -88,6 +88,14 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
         // question, and a feature count cannot answer it: it does not say where the press came from.
         if (!local && UsageFeatures.isPhoneAction(type)) hub.stats.notePhoneAction()
 
+        fun answerTabClosed(text: String) {
+            if (local) return
+            hub.emitTo(clientId, buildJsonObject {
+                put("type", "answerTabClosed")
+                put("text", text)
+            }.toString(), asker)
+        }
+
         when (type) {
             /**
              * The client has mounted and says what it already has. The panel answers this one itself
@@ -301,6 +309,7 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 decision = field("decision"),
                 message = field("message"),
                 local = local,
+                onTabClosed = ::answerTabClosed,
             )
 
             "askAnswer" -> hub.permissions.answerAsk(
@@ -308,6 +317,7 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 itemId = field("id"),
                 answers = payload["answers"]?.jsonObject ?: JsonObject(emptyMap()),
                 fallbackText = field("text"),
+                onTabClosed = ::answerTabClosed,
             )
 
             "askDismiss" -> hub.permissions.dismissAsk(field("id"))

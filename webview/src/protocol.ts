@@ -1540,6 +1540,7 @@ type ShellMessageBody =
    * mobile/outbox.ts. Sent for a copy the IDE dropped as well: that copy is the phone asking again.
    */
   | { type: 'promptReceived'; sessionId: string; id: string }
+  | { type: 'answerTabClosed'; text: string }
   | { type: 'askResolved'; sessionId: string; id: string; outcome: 'answered' | 'dismissed' | 'withdrawn' }
   | { type: 'status'; sessionId: string; state: AgentStatus }
   /**

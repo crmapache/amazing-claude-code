@@ -1746,6 +1746,7 @@ export const zh: Dict = {
     decision: {
       planWaiting: '有计划在等你',
       questionOf: (n, total) => `第 ${n} 个问题，共 ${total} 个`,
+      tabClosed: { title: '标签页已关闭', message: '你的回复未发送。' },
       nothingWaiting: '这里没有需要你处理的事情了。',
       openConversation: '打开对话',
       nextQuestion: '下一个问题',

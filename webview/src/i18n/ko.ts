@@ -1739,6 +1739,7 @@ export const ko: Dict = {
     decision: {
       planWaiting: '계획이 기다리고 있어요',
       questionOf: (n, total) => `질문 ${n}/${total}`,
+      tabClosed: { title: '탭이 닫혔어요', message: '답변을 보내지 못했어요.' },
       nothingWaiting: '여기서 기다리는 건 이제 없어요.',
       openConversation: '대화 열기',
       nextQuestion: '다음 질문',

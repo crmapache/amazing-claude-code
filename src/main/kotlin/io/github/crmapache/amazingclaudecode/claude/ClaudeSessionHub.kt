@@ -350,6 +350,9 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * queue ([sayNext]) and a joining client's journal ([attach]) stand against the same start of a close.
      */
     private val queueGate = Any()
+
+    // Between taking a row and handing it to the sender, a close still owns it. PassGate allows one per tab.
+    private val handingOff = mutableMapOf<String, SessionQueue.Entry>()
     private val snapshots = ConcurrentHashMap<String, AtomicReference<SessionSnapshot>>()
     private val streams = ConcurrentHashMap<String, SessionStream>()
 
@@ -1363,15 +1366,16 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // From here on nothing more is queued or written into the tab (see isOpen, phoneMayWrite) - marked under the
         // gate a queue admits by, and before the queue is copied below: whatever was queued before this goes with the
         // tab, whatever comes after is turned away.
-        synchronized(queueGate) {
-            closingTabs += id
+        val unsent = synchronized(queueGate) {
+            if (!closingTabs.add(id)) return
             if (id.startsWith(PHONE_TAB_PREFIX)) {
                 closedPhoneTabs += id
             }
+            handingOff.remove(id)
         }
         try {
             // While everything the tab held is still here: the draft, the queue, the conversation's id.
-            if (byPerson) keepClosed(id)
+            if (byPerson) keepClosed(id, unsent)
 
             // Before the conversation goes: a rewind it leaves unanswered is answered as the process goes (see
             // AwaitedControls), and finding its tab still holding a queue, it would send it - raising a process
@@ -1706,11 +1710,11 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * A tab with none of it - an empty "New chat" - is not kept: opening it again would be a new tab, and a
      * press of the key spent on one would bring back nothing anybody lost.
      */
-    private fun keepClosed(id: String) {
+    private fun keepClosed(id: String, unsent: SessionQueue.Entry?) {
         val all = tabs.tabs()
         val tab = all.firstOrNull { it.id == id } ?: return
         val kept = tabSnapshot(tab)
-        val queue = queued.of(id)
+        val queue = listOfNotNull(unsent) + queued.of(id)
 
         val named = kept.titleSource == SessionSnapshot.TITLE_USER
         if (kept.conversationId == null && kept.forkOrigin == null && !TabMemory.hasDraft(kept.draft) && !named && queue.isEmpty()) {
@@ -2202,6 +2206,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
          * card may have outlived its tab, and a tab opened for it is a conversation that never saw the card.
          */
         intoOpenTab: Boolean = false,
+        fromQueue: SessionQueue.Entry? = null,
     ): Boolean {
         // A message for a tab that is gone and may not be opened again (see mayOpenFor) - checked before the wait for
         // a fork and again after it, the tab may close meanwhile; both before anything is counted or let go for it.
@@ -2211,7 +2216,14 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         }
 
         // A fork whose inherited history is still being played in: the message goes under it, not above it.
-        forkOpenings[sessionId]?.await(FORK_OPENING_WAIT_SECONDS, TimeUnit.SECONDS)
+        val opening = forkOpenings[sessionId]
+        if (opening != null) {
+            // The fork takes over before its wait, as before. Never hold the queue gate while waiting.
+            if (fromQueue != null) synchronized(queueGate) {
+                if (handingOff.remove(sessionId) !== fromQueue) return false
+            }
+            opening.await(FORK_OPENING_WAIT_SECONDS, TimeUnit.SECONDS)
+        }
 
         if (!mayOpenFor(sessionId, remote, intoOpenTab)) {
             thisLogger().info("A message arrived for $sessionId, whose tab was closed meanwhile - not said")
@@ -2224,7 +2236,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
 
         // The turn a held queue was waiting for (see SessionQueue.hold): the person has written again, and what
         // is queued goes after this turn, as anything queued does.
-        if (!auto && queued.release(sessionId)) sendQueue(sessionId, queued.of(sessionId))
+        // A row taken by sayNext came from an unheld queue. A hold now belongs to a reopened tab.
+        if (!auto && fromQueue == null && queued.release(sessionId)) sendQueue(sessionId, queued.of(sessionId))
 
         // Asked once more, and for a tab still on the strip too: letting the held queue go above has told every client,
         // one of them may have closed the tab since, and a close under way leaves it on the strip until its very end
@@ -2233,7 +2246,11 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // a second look at the strip (see mayOpenMissing) - is opened below. Looked at twice, a tab closing in between
         // would pass as open in one look and be opened again as missing in the other. Before the message is counted:
         // one that is not said is no message of anybody's.
-        val tabThere = isOpen(sessionId)
+        val tabThere = synchronized(queueGate) {
+            // A close may already have saved the entry, even if the same tab has since come back.
+            if (opening == null && fromQueue != null && handingOff.remove(sessionId) !== fromQueue) return false
+            isOpen(sessionId)
+        }
         if (!tabThere && !mayOpenMissing(sessionId, remote, intoOpenTab)) {
             thisLogger().info("A message arrived for $sessionId, whose tab was closed meanwhile - not said")
             return false
@@ -2605,23 +2622,29 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // Waiting for the person rather than for the turn - see SessionQueue.hold. And nothing taken out of the queue of
         // a tab being closed: asked under the gate the close is marked by (see queueGate), so what is still queued at
         // that moment stays for keepClosed and comes back with the tab, instead of going nowhere.
+        val guarded: SessionQueue.Entry?
         val (entry, rest) = synchronized(queueGate) {
-            if (sessionId in closingTabs || queued.isHeld(sessionId)) {
-                null
-            } else {
-                queued.take(sessionId)
-            }
-        } ?: return
-        sendQueue(sessionId, rest)
-        deliverPrompt(
-            sessionId,
-            entry.text,
-            entry.images,
-            entry.echo,
-            entry.remote,
-            entry.context,
-            intoOpenTab = entry.intoOpenTab,
-        )
+            if (sessionId in closingTabs || queued.isHeld(sessionId)) return
+            val next = queued.take(sessionId) ?: return
+            guarded = next.first.takeIf { it.remote || it.intoOpenTab }
+            if (guarded != null) handingOff[sessionId] = guarded
+            next
+        }
+        try {
+            sendQueue(sessionId, rest)
+            deliverPrompt(
+                sessionId,
+                entry.text,
+                entry.images,
+                entry.echo,
+                entry.remote,
+                entry.context,
+                intoOpenTab = entry.intoOpenTab,
+                fromQueue = guarded,
+            )
+        } finally {
+            if (guarded != null) synchronized(queueGate) { handingOff.remove(sessionId) }
+        }
     }
 
     /**
