@@ -12,13 +12,17 @@ const OPEN_MS = 500
  * The feed itself is a new one on every piece of an answer being printed, and everything the timeline does - the
  * rows it looks up, the dots it draws - is counted from this array.
  */
-export const useTimelinePrompts = (items: readonly FeedItem[], pins: readonly string[] | undefined): TimelinePrompt[] => {
+export const useTimelinePrompts = (
+  items: readonly FeedItem[],
+  pins: readonly string[] | undefined,
+  streamingId: string | undefined,
+): TimelinePrompt[] => {
   const kept = useRef<TimelinePrompt[]>([])
   return useMemo(() => {
-    const prompts = timelinePrompts(items, pins ?? [])
+    const prompts = timelinePrompts(items, pins ?? [], streamingId)
     if (!samePrompts(kept.current, prompts)) kept.current = prompts
     return kept.current
-  }, [items, pins])
+  }, [items, pins, streamingId])
 }
 
 export interface TimelinePlace {

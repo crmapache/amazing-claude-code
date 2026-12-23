@@ -694,7 +694,7 @@ export const Feed = ({
     [cards, holdPressed],
   )
 
-  const prompts = useTimelinePrompts(items, pins)
+  const prompts = useTimelinePrompts(items, pins, streamingId)
   const timelineRef = useRef<TimelineHandle | null>(null)
 
   useEffect(() => {

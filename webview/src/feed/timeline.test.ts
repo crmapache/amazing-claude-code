@@ -66,6 +66,18 @@ describe('a pin on the timeline', () => {
     expect(marks(['u-9'], [sent('a'), answered('b', { uuid: 'u-9' })])).toEqual([['a', false, true]])
   })
 
+  /** It is not in the feed yet, and is pinned by the name it will take there. */
+  it('marks the last message while the answer to it is being printed', () => {
+    const items = [sent('a'), answered('b'), sent('d')]
+    const replies = (pins: string[], streamingId?: string) =>
+      timelinePrompts(items, pins, streamingId).map((prompt) => prompt.replyPinned)
+
+    expect(replies(['e'], 'e')).toEqual([false, true])
+    expect(replies(['b'], 'e')).toEqual([true, false])
+    expect(replies(['e'])).toEqual([false, false])
+    expect(timelinePrompts([], ['e'], 'e')).toEqual([])
+  })
+
   /** A page is cut by size and may begin in the middle of an answer. */
   it('marks nothing for an answer whose message is not loaded', () => {
     expect(marks(['b'], [answered('b'), sent('d')])).toEqual([['d', false, false]])

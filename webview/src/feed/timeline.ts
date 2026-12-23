@@ -38,14 +38,24 @@ export const countPrompts = (items: readonly FeedItem[]): number =>
  * A pin on an answer marks the message it answers: an exchange has one dot, however much of it is pinned. An
  * answer whose message is not loaded - a page is cut by size, and may begin mid-exchange - marks nothing until
  * the message arrives.
+ *
+ * The answer being printed is not among the items yet, and can be pinned all the same: [streamingId] is the name
+ * it is pinned by (see PanelState.streamingId), and the exchange it belongs to is always the last one.
  */
-export const timelinePrompts = (items: readonly FeedItem[], pins: readonly string[]): TimelinePrompt[] => {
+export const timelinePrompts = (
+  items: readonly FeedItem[],
+  pins: readonly string[],
+  streamingId?: string,
+): TimelinePrompt[] => {
   const prompts: TimelinePrompt[] = []
 
   for (const item of items) {
     const pinned = pins.length > 0 && isPinned(pins, item)
     if (isPrompt(item)) prompts.push({ item, promptPinned: pinned, replyPinned: false })
     else if (pinned && prompts.length > 0) prompts[prompts.length - 1].replyPinned = true
+  }
+  if (streamingId !== undefined && pins.includes(streamingId) && prompts.length > 0) {
+    prompts[prompts.length - 1].replyPinned = true
   }
 
   return prompts

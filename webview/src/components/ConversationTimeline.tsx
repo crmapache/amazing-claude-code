@@ -227,7 +227,7 @@ export const ConversationTimeline = memo(
               return (
                 <Dot
                   key={prompt.item.id}
-                  id={prompt.item.id}
+                  item={prompt.item}
                   top={index * ROW_PX}
                   number={numberOf(index)}
                   active={index === active}
@@ -294,7 +294,7 @@ const useSlide = ({ start, end }: TimelineWindow, ground: string): { slides: boo
 }
 
 interface DotProps {
-  id: string
+  item: UserItem
   top: number
   number: number | undefined
   active: boolean
@@ -305,7 +305,7 @@ interface DotProps {
 }
 
 /** One prompt on the rail. The whole row answers the pointer, not only the dot in the middle of it. */
-const Dot = memo(({ id, top, number, active, small, hot, pinned }: DotProps) => {
+const Dot = memo(({ item, top, number, active, small, hot, pinned }: DotProps) => {
   const numbered = active && !small
   const look = [s.dot, pinned && s.dotPinned, active && s.dotActive, numbered && s.dotNumbered, hot && s.dotHot]
 
@@ -316,8 +316,10 @@ const Dot = memo(({ id, top, number, active, small, hot, pinned }: DotProps) => 
       tabIndex={-1}
       className={s.dotRow}
       style={{ top }}
-      data-prompt={id}
-      aria-label={number?.toString()}
+      data-prompt={item.id}
+      // Nobody counted the messages above: named by its own words then, or every dot would sound the same.
+      aria-label={number?.toString() ?? promptExcerpt(item).text}
+      aria-current={active || undefined}
       {...pastMenu}
     >
       <span className={look.filter(Boolean).join(' ')}>
