@@ -318,15 +318,20 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      * The question may be left over from a previous process - then there is nobody to answer, and the
      * answer goes as an ordinary next message: that is how the panel's answer behaved before questions
      * reached the agent at all. The card is closed on every screen all the same (see [leftoverClosed]).
+     *
+     * [echo] is the answer as the feed draws it, and no screen draws it by itself: said from here, it is on all of
+     * them, it outlives a reload of the page, and an answer that came second is on none. A page too old to send it
+     * leaves the answer undrawn.
      */
     fun answerAsk(
         sessionId: String,
         itemId: String,
         answers: JsonObject,
         fallbackText: String,
+        echo: JsonObject? = null,
         onTabClosed: (String) -> Unit = {},
     ) {
-        val pending = asks.remove(itemId)?.takeIf { awaited(it) }
+        val pending = takeAsk(itemId)
 
         if (pending == null) {
             // Claimed before the message goes rather than after: sending can take seconds (a fork still opening,
@@ -340,7 +345,7 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             // conversation that started with "question / answer" and knew nothing of either (see remote-access.md).
             var said = false
             try {
-                said = hub.prompt(sessionId, fallbackText, intoOpenTab = true)
+                said = hub.prompt(sessionId, fallbackText, echo = echo, intoOpenTab = true)
             } finally {
                 // Said, it is a decision like any other, and its minute starts here. Not said is not answered:
                 // the same answer may be given again.
@@ -351,7 +356,11 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             return
         }
 
-        remember(itemId)
+        // Ahead of the answer itself, so its number stands before whatever the agent says next. With no name: it is
+        // the call's result and never a message of the conversation, so there is nothing to rewind to.
+        if (echo != null) {
+            hub.sendPromptEcho(pending.sessionId, echo, uuid = null, steering = true)
+        }
 
         hub.conversations.answerPermission(
             pending.sessionId,
@@ -371,7 +380,7 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      * that is no longer on screen.
      */
     fun dismissAsk(sessionId: String, itemId: String) {
-        val pending = asks.remove(itemId)?.takeIf { awaited(it) }
+        val pending = takeAsk(itemId)
 
         if (pending == null) {
             // Nobody waits behind the card, so there is no agent to tell - only the other screens. Not remembered
@@ -381,8 +390,6 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
             if (!recentlyResolved.containsKey(itemId)) leftoverClosed(sessionId, itemId, "dismissed")
             return
         }
-
-        remember(itemId)
 
         hub.conversations.answerPermission(
             pending.sessionId,
@@ -538,6 +545,25 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
         val now = System.currentTimeMillis()
         recentlyResolved[id] = now
         recentlyResolved.values.removeIf { now - it > RESOLVED_MEMORY_MS }
+    }
+
+    /**
+     * The question taken off to be decided, or null when nobody waits behind it.
+     *
+     * Remembered as decided in the same step as it is taken: a second press at that very instant finds no question
+     * only once [claim] can tell it for the duplicate it is. In two steps it could fall between them, and its answer
+     * went to the agent as one more message.
+     */
+    private fun takeAsk(itemId: String): Pending? {
+        var taken: Pending? = null
+        asks.computeIfPresent(itemId) { _, pending ->
+            if (awaited(pending)) {
+                remember(itemId)
+                taken = pending
+            }
+            null
+        }
+        return taken
     }
 
     /**

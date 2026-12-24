@@ -1,11 +1,20 @@
 package io.github.crmapache.amazingclaudecode.claude
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A question the agent stops a turn for is remembered until someone answers it - and a great many are
@@ -226,6 +235,167 @@ class SessionPermissionsTest : BasePlatformTestCase() {
         }
     }
 
+    /** The answer as the feed draws it - what the page sends beside the answer itself. */
+    private val drawn = JsonArray(listOf(buildJsonObject {
+        put("kind", "text")
+        put("value", "Apple")
+    }))
+
+    /** The card pressed on a phone - any client the hub does not know for its own panel is one. */
+    private fun press(hub: ClaudeSessionHub, tab: String, itemId: String, tokens: JsonElement?) =
+        hub.commands.handle("phone", buildJsonObject {
+            put("type", "askAnswer")
+            put("sessionId", tab)
+            put("id", itemId)
+            put("answers", buildJsonObject { put("Which fruit?", "Apple") })
+            put("text", queuedAnswer)
+            if (tokens != null) put("tokens", tokens)
+        })
+
+    /** A tab whose turn stands on a question. */
+    private fun liveQuestion(tab: String, itemId: String): ClaudeSessionHub {
+        val hub = leftoverTab(tab)
+        // Any setting of a conversation makes a record of it, and this one writes nothing anywhere.
+        hub.conversations.setFastMode(tab, false)
+        askLive(hub, tab, itemId)
+        return hub
+    }
+
+    /** A question the way the CLI asks it, so its request is awaited - with no process raised behind it. */
+    private fun askLive(hub: ClaudeSessionHub, tab: String, itemId: String) =
+        hub.conversations.conversation(tab)!!.heard(buildJsonObject {
+            put("type", "control_request")
+            put("request_id", "request-$itemId")
+            put("request", buildJsonObject {
+                put("subtype", "can_use_tool")
+                put("tool_name", ClaudeLaunch.ASK_TOOL)
+                put("tool_use_id", itemId)
+                put("input", question)
+            })
+        }.toString() + "\n")
+
+    /** What the journal of [tab] holds about an answer, in its order: its line in the feed and the card's end. */
+    private fun answered(hub: ClaudeSessionHub, tab: String): List<JsonObject> =
+        hub.journalTail(tab, 50, 100_000L).map { Json.parseToJsonElement(it.json).jsonObject }
+            .filter { type(it) == "promptEcho" || type(it) == "askResolved" }
+
+    private fun type(entry: JsonObject): String? = entry["type"]?.jsonPrimitive?.content
+
+    /**
+     * The answer used to be drawn only by the panel it was given on: a phone's was on no screen at all, and the
+     * desk's was gone with a reload. Said once, however many screens the card was pressed on.
+     */
+    fun testTheAnswerToALiveQuestionIsSaidToEveryScreenOnce() {
+        val hub = liveQuestion("live-answer", "toolu-live")
+        try {
+            assertTrue(hub.snapshotOf("live-answer").awaitsYou)
+
+            press(hub, "live-answer", "toolu-live", drawn)
+            press(hub, "live-answer", "toolu-live", drawn)
+
+            val said = answered(hub, "live-answer")
+            assertEquals(listOf("promptEcho", "askResolved"), said.map(::type))
+            // Into the turn it was asked in, and with no name: it is no message of the conversation to rewind to. Nor
+            // does it carry the question's id, which a screen would take for the name of a message of its own.
+            val line = said.first()
+            assertEquals(drawn, line["tokens"])
+            assertEquals("true", line["steering"]?.jsonPrimitive?.content)
+            assertNull(line["uuid"])
+            assertNull(line["id"])
+            assertFalse(hub.snapshotOf("live-answer").awaitsYou)
+        } finally {
+            hub.closeSession("live-answer")
+        }
+    }
+
+    /**
+     * Both screens pressed in the same instant: one answer is taken, and the other says nothing to anybody. Many
+     * questions, because the instant is a short one: with the question taken and remembered as decided in two
+     * steps, about one in a thousand was answered twice.
+     */
+    fun testTwoScreensPressedAtOnceAnswerOnce() {
+        val tab = "live-at-once"
+        val hub = liveQuestion(tab, "toolu-at-once-0")
+        val screens = Executors.newFixedThreadPool(2)
+        val closed = AtomicInteger()
+        val screen = object : SessionClient {
+            override val id = "live-at-once-screen"
+            override fun deliver(messages: List<String>) {
+                closed.addAndGet(messages.count { "\"type\":\"askResolved\"" in it })
+            }
+        }
+        hub.register(screen)
+        try {
+            repeat(ROUNDS) { round ->
+                val itemId = "toolu-at-once-$round"
+                if (round > 0) askLive(hub, tab, itemId)
+                // Spun rather than waited on: woken from a wait, the two set off microseconds apart.
+                val ready = AtomicInteger()
+                val presses = List(2) {
+                    screens.submit {
+                        ready.incrementAndGet()
+                        while (ready.get() < 2) Thread.onSpinWait()
+                        answer(hub, tab, itemId)
+                    }
+                }
+                presses.forEach { it.get(10, TimeUnit.SECONDS) }
+            }
+
+            assertEquals(ROUNDS, closed.get())
+        } finally {
+            screens.shutdownNow()
+            hub.detach(screen.id)
+            hub.closeSession(tab)
+        }
+    }
+
+    /** A phone's page from before the answer was drawn from here sends no pieces: answered all the same, undrawn. */
+    fun testAnAnswerWithNothingToDrawItFromIsStillAnswered() {
+        val hub = liveQuestion("live-old-page", "toolu-old-page")
+        try {
+            press(hub, "live-old-page", "toolu-old-page", tokens = null)
+
+            assertEquals(listOf("askResolved"), answered(hub, "live-old-page").map(::type))
+        } finally {
+            hub.closeSession("live-old-page")
+        }
+    }
+
+    /** Pieces that are not a list are not kept: the journal would hand them to every page that reloads. */
+    fun testPiecesThatAreNotAListAreNotEchoed() {
+        val hub = liveQuestion("live-bad-pieces", "toolu-bad-pieces")
+        try {
+            press(hub, "live-bad-pieces", "toolu-bad-pieces", JsonPrimitive("Apple"))
+
+            assertEquals(listOf("askResolved"), answered(hub, "live-bad-pieces").map(::type))
+        } finally {
+            hub.closeSession("live-bad-pieces")
+        }
+    }
+
+    /** With nobody behind the card the answer is an ordinary message, and carries its pieces as any message does. */
+    fun testTheAnswerToALeftoverQuestionCarriesWhatItIsDrawnFrom() {
+        val hub = leftoverTab("leftover-drawn")
+        val phone = object : SessionClient {
+            override val id = "leftover-drawn-phone"
+            val received = CopyOnWriteArrayList<String>()
+            override fun deliver(messages: List<String>) {
+                received += messages
+            }
+        }
+        hub.register(phone)
+        try {
+            press(hub, "leftover-drawn", "toolu-drawn", drawn)
+
+            val queue = phone.received.map { Json.parseToJsonElement(it).jsonObject }
+                .last { type(it) == "queue" && it["sessionId"]?.jsonPrimitive?.content == "leftover-drawn" }
+            assertEquals(drawn, queue["items"]!!.jsonArray.single().jsonObject["tokens"])
+        } finally {
+            hub.detach(phone.id)
+            hub.closeSession("leftover-drawn")
+        }
+    }
+
     /** An answer that found no tab is handed back rather than remembered as given: the tab may come back. */
     fun testAnAnswerThatFoundNoTabCanBeGivenAgain() {
         val hub = hub()
@@ -387,5 +557,10 @@ class SessionPermissionsTest : BasePlatformTestCase() {
 
         assertTrue(hub.snapshotOf("chatElsewhere").awaitsYou)
         assertEquals(1, hub.permissions.keptCount())
+    }
+
+    private companion object {
+        /** How many questions two screens answer at once - see [testTwoScreensPressedAtOnceAnswerOnce]. */
+        const val ROUNDS = 5000
     }
 }

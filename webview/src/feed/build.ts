@@ -16,6 +16,7 @@ import { initialPanelState, push, type PanelAction, type PanelState } from './pa
 import { isPinnable, togglePin } from './pins'
 import { countPrompts } from './timeline'
 import { applyApiRetry, closeRetry, closeRetryFor } from './retry'
+import { askTokens } from './askDraft'
 import { declineSuggestion, takeSuggestion, withoutSuggestion } from './suggestion'
 import {
   appendAgentLog,
@@ -1718,9 +1719,8 @@ const applyAgentEvent = (
       // put it there: that record is the only trace that the person said anything at all, and without it
       // a past conversation's feed consisted of answers alone.
       const withPrompt = replay ? addReplayedPrompt(noted, event, now) : noted
-      // And the same for an answer given to a question with options: the panel wrote that line itself
-      // when the button was pressed, and the transcript kept only the tool's result (see
-      // addReplayedAnswers).
+      // And the same for an answer given to a question with options: live it is the IDE's echo that puts
+      // that line there, and the transcript kept only the tool's result (see addReplayedAnswers).
       const withAnswers = replay ? addReplayedAnswers(withPrompt, event, now) : withPrompt
       // What the results changed goes into the turn's list on the way (see feed/changes.ts).
       return noteChanges(applyToolResults(withAnswers, blocks, now, replay), event, blocks)
@@ -2657,8 +2657,8 @@ const addReplayedPrompt = (
 /**
  * The options a question with options was closed with, out of a past conversation's replay.
  *
- * A live conversation puts this line into the feed itself, at the press of the card's button (see
- * sendAnswers in App.tsx) - the transcript keeps no message of the kind, only the tool's own result.
+ * In a live conversation this line is the IDE's echo of the answer (see answerAsk in SessionPermissions) -
+ * the transcript keeps no message of the kind, only the tool's own result.
  * Without it a conversation opened from the history had a hole exactly where a decision had been taken:
  * the question itself is not a row (see drawnInFeed), the answer was nowhere at all, and the agent
  * below simply carried on knowing something nobody on screen had told it.
@@ -2699,10 +2699,7 @@ const addReplayedAnswers = (
     id,
     kind: 'user',
     time: formatClock(Number.isNaN(said) ? now : said),
-    tokens: pairs.flatMap<UserToken>(([question, answer], index) => [
-      { kind: 'text', value: index === 0 ? question : `\n\n${question}`, echo: true },
-      { kind: 'text', value: `\n${answer}` },
-    ]),
+    tokens: askTokens(pairs.map(([question, answer]) => ({ question, answer }))),
     quotes: [],
     // The transcript's name for the line, so a search hit on it can be found in the feed (see rowOf).
     ...(event.uuid ? { uuid: event.uuid } : {}),

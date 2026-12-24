@@ -2286,18 +2286,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // genuinely stands in the conversation, or a fast first answer would be numbered ahead of the
         // question it answers.
         if (echo != null) {
-            broadcast(
-                sessionId,
-                buildJsonObject {
-                    put("type", "promptEcho")
-                    put("sessionId", sessionId)
-                    echo.forEach { (key, value) -> if (key != "uuid" && key != "steering") put(key, value) }
-                    // Every window's card carries it, so any of them can rewind to it - and the journal cut
-                    // by a rewind finds the message by it (see [rewind]).
-                    put("uuid", uuid)
-                    if (steering) put("steering", true)
-                }.toString(),
-            )
+            sendPromptEcho(sessionId, echo, uuid, steering)
         }
 
         sendStatus(sessionId, SessionSnapshot.STATUS_RUNNING)
@@ -2317,6 +2306,27 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         }
         conversations.prompt(sessionId, text, images, context, uuid)
         return true
+    }
+
+    /**
+     * A person's words as the feed draws them - to every screen, and into the journal a reloaded one is rebuilt from.
+     *
+     * [uuid] is null for words that are no message of the conversation: the answer to a question a turn stands on
+     * (see SessionPermissions.answerAsk).
+     */
+    internal fun sendPromptEcho(sessionId: String, echo: JsonObject, uuid: String?, steering: Boolean) {
+        broadcast(
+            sessionId,
+            buildJsonObject {
+                put("type", "promptEcho")
+                put("sessionId", sessionId)
+                echo.forEach { (key, value) -> if (key != "uuid" && key != "steering") put(key, value) }
+                // When there is one, every window's card carries it, so any of them can rewind to it - and the
+                // journal cut by a rewind finds the message by it (see [rewind]).
+                if (uuid != null) put("uuid", uuid)
+                if (steering) put("steering", true)
+            }.toString(),
+        )
     }
 
     /**

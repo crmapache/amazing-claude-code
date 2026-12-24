@@ -10,6 +10,7 @@ import io.github.crmapache.amazingclaudecode.remote.RemoteCommands
 import io.github.crmapache.amazingclaudecode.usage.UsageFeatures
 import io.github.crmapache.amazingclaudecode.voice.VoiceGrant
 import io.github.crmapache.amazingclaudecode.remote.RemoteLimits
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
@@ -317,6 +318,8 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 itemId = field("id"),
                 answers = payload["answers"]?.jsonObject ?: JsonObject(emptyMap()),
                 fallbackText = field("text"),
+                // Not [echo]: `id` here is the question's, and a name is the hub's to give.
+                echo = (payload["tokens"] as? JsonArray)?.let { JsonObject(mapOf("tokens" to it)) },
                 onTabClosed = ::answerTabClosed,
             )
 
