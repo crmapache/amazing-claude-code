@@ -442,10 +442,9 @@ internal class WebviewHost(
     /**
      * Set the cursor the page asks for.
      *
-     * Usually that is the browser's own concern, but here it renders offscreen, in a separate process
-     * (the platform switches that mode on itself, ignoring the request for a window - see the warning in
-     * the log), and its cursor does not reach the IDE's window: over the panel's buttons an ordinary
-     * arrow would remain. The names arrive the same as in CSS.
+     * Usually that is the browser's own concern, but here it renders offscreen, by default in a separate
+     * process (the platform's own choice - see createBrowser), and its cursor does not reach the IDE's
+     * window: over the panel's buttons an ordinary arrow would remain. The names arrive the same as in CSS.
      */
     fun setCursor(cursor: String) {
         val type = when (cursor) {
@@ -629,7 +628,7 @@ internal class WebviewHost(
     /**
      * Ask the browser to redraw a whole frame.
      *
-     * The panel renders offscreen (the platform does not allow windowed mode - see setCursor), that is,
+     * The panel renders offscreen (the platform's own choice - see createBrowser), that is,
      * a finished frame travels from a separate process through shared memory, while the IDE updates only
      * the changed pieces on its side. Under a stream of events the frames overlap, and a band from an
      * old one stays on the panel: one state on the left, another on the right. It does not pass by
@@ -730,9 +729,10 @@ internal class WebviewHost(
 
         private fun createBrowser(): JBCefBrowser {
             loadProxySettings()
-            return JBCefBrowser.createBuilder()
-                .setOffScreenRendering(false)
-                .build()
+            // No setOffScreenRendering here, neither way: the builder already takes offscreen from the IDE's
+            // registry (ide.browser.jcef.osr.enabled, on by default). An in-process JCEF would honour `false`
+            // and draw the browser over undocked tool windows, and `true` throws when that key is off.
+            return JBCefBrowser.createBuilder().build()
         }
 
         /**

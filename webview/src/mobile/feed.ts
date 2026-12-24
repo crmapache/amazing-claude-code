@@ -1,5 +1,5 @@
 import { expandModel, normalizeMode } from '../catalog'
-import { reducePanel } from '../feed/build'
+import { reducePanel, replayBoundary } from '../feed/build'
 import { initialPanelState, type PanelAction, type PanelState } from '../feed/panelState'
 import type { ModelInfo, ShellMessage } from '../protocol'
 import type { UserToken } from '../feed/types'
@@ -415,7 +415,7 @@ export const applyMessage = (
     case 'replayFinished':
       return collect({
         kind: 'replayFinished',
-        cursor: feed.restoring && !feed.restoreCut ? (message.cursor ?? null) : undefined,
+        cursor: feed.restoring && !feed.restoreCut ? replayBoundary(message) : undefined,
       })
 
     case 'streamingText':

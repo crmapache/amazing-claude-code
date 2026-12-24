@@ -59,3 +59,9 @@ export const rowAtEdge = (count: number, bottomOf: (index: number) => number, ed
  * asked to stand where it stood.
  */
 export const placeShift = (place: FeedPlace, rowTop: number, edge: number): number => rowTop - edge - place.offset
+
+/** A dozen and a half pixels of slack: scrolling lands exactly at the bottom only rarely. */
+const BOTTOM_THRESHOLD_PX = 16
+
+export const isAtBottom = (element: HTMLElement): boolean =>
+  element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX

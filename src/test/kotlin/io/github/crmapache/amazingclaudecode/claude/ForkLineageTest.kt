@@ -210,6 +210,46 @@ class ForkLineageTest {
         assertNull(top.cursor)
     }
 
+    // What a fork inherited may lie in its source alone. Read that far it is counted, a line both files hold
+    // once; a page cut out of the fork's own file has not seen it, and gives no count rather than a short one.
+    @Test
+    fun `a fork counts the messages above a page only when it was read whole`() {
+        compacted()
+        forkOfCompacted()
+        val origin = ForkOrigin(COMPACTED, "Long one", cut = false, at = "c6")
+        val history = lineages(mapOf(FORK to origin))
+
+        assertEquals(0, history.page(FORK, before = null).promptsAbove)
+        // Nothing but a window that dropped lines cuts a page off from the top of the fork's own file.
+        val long = (1..60).flatMap { listOf(asked("l$it", "g2", "MORE"), replied("m$it", "l$it", "ok more")) }
+        File(folder, "$FORK.jsonl").appendText(long.joinToString("\n", postfix = "\n"))
+        assertNull(history.page(FORK, before = null, pageSize = 3).promptsAbove)
+
+        assertEquals(3, ClaudeHistory.page(lineages(emptyMap()).unborn(origin), before = null, pageSize = 1).promptsAbove)
+        assertEquals(3, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 1).promptsAbove)
+        assertEquals(2, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 2).promptsAbove)
+    }
+
+    // The panel numbers on from the messages above the page. A reminder the CLI writes in the person's name is no
+    // message of theirs, and is told by where it stands in the raw line - the page's own lines have it elsewhere
+    // (see normalizeContent).
+    @Test
+    fun `a page counts the messages above it by the same rule as the whole`() {
+        val lines = listOf(
+            asked("q1", null, "FIRST"),
+            replied("r1", "q1", "ok first"),
+            asked("w1", "r1", "<system-reminder>mind the tests</system-reminder>"),
+            asked("q2", "w1", "SECOND"),
+            replied("r2", "q2", "ok second"),
+        )
+        File(folder, "$COMPACTED.jsonl").writeText(lines.joinToString("\n", postfix = "\n"))
+
+        val page = lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 3)
+
+        assertEquals(3, page.lines.size)
+        assertEquals(1, page.promptsAbove)
+    }
+
     // A conversation that is no fork reads exactly as it always did.
     @Test
     fun `a conversation that is no fork has no seam and no source`() {

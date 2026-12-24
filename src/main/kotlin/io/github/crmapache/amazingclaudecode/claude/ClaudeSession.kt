@@ -18,8 +18,11 @@ import java.util.UUID
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -220,6 +223,11 @@ internal class ClaudeSession(
     private val heldElsewhere: (conversationId: String, own: Set<Long>) -> Boolean = { _, _ -> false },
 ) : Disposable {
 
+    /**
+     * Read and written on many threads - the one handling the process's output, the panel's, whoever takes it down
+     * - and a write tells by it whether the process it was handed is still this conversation's (see [write]).
+     */
+    @Volatile
     private var handler: OSProcessHandler? = null
 
     /** The pids of the processes this conversation has raised - see [heldElsewhere]. */
@@ -342,7 +350,36 @@ internal class ClaudeSession(
      */
     private val awaitingPermission = ConcurrentHashMap<String, PermissionChannel.ToolPermission>()
 
-    private val lines = StreamLines(onLine = ::consume)
+    /** The lines fed by hand (see [heard]). A process's own output is put together apart from these - see [adopt]. */
+    private val lines = StreamLines { line -> consume(line) }
+
+    /**
+     * The current process's output on its way to [consume] - see [Reading]. Cut off when it is taken down, and let go
+     * of by its own end only while it is still the current one: a restart raises the next before the last has ended.
+     */
+    private val reading = AtomicReference<Reading?>()
+
+    /**
+     * A control request whose caller was let go before it was written, still waiting for the write lock - see
+     * [interrupt]. Whoever takes the lock next writes it first: nothing said after it gets into the agent ahead of it,
+     * as nothing could while it was written on the caller's own thread.
+     */
+    private val ahead = AtomicReference<Ahead?>()
+
+    private class Ahead(
+        val process: OSProcessHandler,
+        val payload: String,
+        /** Whether it is still to be written when its turn comes. */
+        val wanted: () -> Boolean,
+        /** Not written after all: nobody waits for its answer. */
+        val dropped: () -> Unit,
+    )
+
+    /**
+     * How many turns have ended - so that something asked for one turn is not done to the next (see [interrupt]).
+     * Counted where every turn ends (see [endTurn]); a steer written into a running turn is part of it, not one more.
+     */
+    private val turnsEnded = AtomicLong()
 
     /**
      * The last thing the process said past the event stream - see [noteDiagnostic]. We keep a tail
@@ -412,9 +449,10 @@ internal class ClaudeSession(
      * it (see ClaudeSessionHub.deliverPrompt), and the one a rewind names it by later (see [rewind]). The
      * CLI takes a client's uuid for its own line in the transcript, so the two are one and the same.
      *
-     * Returns whether the message went into a process: false when none would come up, and then onError has
-     * already said why. A scenario run reads it to keep what it handed over waiting for the next process
-     * rather than marking it given (see ScenarioEngine.askAgain).
+     * Returns whether the message went into a process: false when none would come up or the panel took it down
+     * before the message was in (see [setAside]), and then onError has already said why - or when the person
+     * stopped it, and then nothing is said. A scenario run reads it to keep what it handed over waiting for the
+     * next process rather than marking it given (see ScenarioEngine.askAgain).
      */
     fun sendPrompt(
         text: String,
@@ -466,8 +504,17 @@ internal class ClaudeSession(
 
         // We only wait for a report on what actually went out: a failed write has already been reported
         // to the panel as an error, and repeating it blindly serves nothing.
-        val sent = write(process, userMessage(text, images, context, uuid))
+        val written = write(process, userMessage(text, images, context, uuid))
+        val sent = written == Written.IN
         if (!sent) delivery?.let { undelivered.stopWatching(listOf(it)) }
+        // Asked once a restart under way is over: the end of a turn lets the queue out, and the message let out would
+        // raise a process of its own beside the one coming up (see [restart]).
+        if (written == Written.LEFT_BEHIND && synchronized(restarting) { process in setAside }) {
+            // The conversation goes on without the message, and nobody else says so: whoever took the process down
+            // did not know of it. Not sent again by ourselves - it may have been stopped since, or have got in.
+            onError("Claude didn't take your last message - send it again.")
+            endTurn()
+        }
         if (sent && SessionTitle.isRename(text)) {
             // The person is naming the conversation right now, through the CLI: the tab's own name sent
             // after it would race the command and could undo it.
@@ -920,12 +967,27 @@ internal class ClaudeSession(
      * an ordinary result event in the stream. But if the agent does not confirm even this, that is a
      * clear sign something is wrong with the process, and it is worth offering to kill it by force
      * rather than quietly standing there with a spinning Stop.
+     *
+     * Returns without waiting for the request to be written. The caller is the panel's one thread for all of
+     * its messages (see WebviewHost.inbox), and a write the agent is not taking holds every write behind it:
+     * Stop waiting there kept everything the panel said after it waiting too. The request is written only
+     * while the turn it was asked for still runs - one that ended meanwhile was the turn to stop, and the next
+     * one, let out of the queue by that end, is somebody's work nobody asked to stop.
+     *
+     * [whenIdle] - written with no turn running as well, and whether or not one has ended meanwhile: what is to stop
+     * may be the helpers a turn left working in the background, and the CLI stops them on the same request (see
+     * ScenarioEngine.halt).
      */
-    fun interrupt(onTimeout: () -> Unit = {}) {
+    fun interrupt(whenIdle: Boolean = false, onTimeout: () -> Unit = {}) {
         // The person asked to stop - so what they wrote into this turn should not be sent again either:
         // that would be work they have just cancelled (see checkDeliveries).
         undelivered.forget()
-        control("interrupt", onFailure = { onTimeout() })
+        // The turn ended while the press was on its way: nothing to stop. Not written all the same, as it used to be -
+        // it goes in apart from the caller now, and the message the person sends next could reach the agent first and
+        // start the very turn it would stop.
+        val turn = turnsEnded.get()
+        if (handler != null && !busy && !whenIdle) return
+        control("interrupt", onFailure = { onTimeout() }, writeApart = { whenIdle || turnsEnded.get() == turn })
     }
 
     /**
@@ -1114,11 +1176,18 @@ internal class ClaudeSession(
 
         // The requests the old process leaves unanswered are answered once the next one is up: an answer
         // that set the tab's queue going in between would raise a process of its own beside it.
-        val abandoned = takeDown()
-        val started = start() != null
+        val abandoned: List<AwaitedControls.Control>
+        val started: Boolean
+        synchronized(restarting) {
+            abandoned = takeDown(goesOn = true)
+            started = start() != null
+        }
         answer(abandoned)
         return started
     }
+
+    /** Held while [restart] swaps one process for the next - see [sendPrompt] and [terminated], which wait for it. */
+    private val restarting = Any()
 
     /**
      * The processes this conversation took down itself.
@@ -1135,6 +1204,14 @@ internal class ClaudeSession(
     private val buried: MutableSet<OSProcessHandler> =
         // Synchronized because the two halves run on different threads: the kill comes from whoever asked
         // for it, the funeral from the platform's process listener.
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+
+    /**
+     * Those of [buried] the panel took down by itself while the conversation goes on: a restart, the idle sweep, a
+     * move to another account. A message that goes with such a process is owed a word (see [sendPrompt]) - after
+     * Force stop or a closed tab it is not, the person asked for exactly that, and nothing older is owed any more.
+     */
+    private val setAside: MutableSet<OSProcessHandler> =
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
 
     /**
@@ -1155,19 +1232,38 @@ internal class ClaudeSession(
         muted = true
     }
 
-    /** What the process wrote to its output. Its listener calls this - and the tests do, raising no process. */
+    /** A process's output fed by hand - for the tests, which raise no process. Its own goes by [Reading]. */
     internal fun heard(text: String) = lines.append(text)
 
-    /** Stopping the conversation entirely: the process is taken down, the context is lost. */
-    fun stop() {
-        answer(takeDown())
+    /**
+     * Stopping the conversation entirely: the process is taken down, the context is lost. [goesOn] - it is only the
+     * process that goes, by the panel's own decision, and the conversation goes on under the next one (see [setAside]).
+     */
+    fun stop(goesOn: Boolean = false) {
+        val abandoned = takeDown(goesOn)
+        // Even with no process standing, and only after looking for one: the panel may have taken it down a moment
+        // before the person's stop, or be at it right now.
+        if (!goesOn) {
+            setAside.clear()
+        }
+        answer(abandoned)
     }
 
     /** [stop] without answering the watched requests it leaves - returned instead, for [restart] to answer. */
-    private fun takeDown(): List<AwaitedControls.Control> {
+    private fun takeDown(goesOn: Boolean): List<AwaitedControls.Control> {
         val process = handler ?: return emptyList()
         stopRequested = true
         buried.add(process)
+        // Before the conversation lets go of it: a write that finds it gone asks this next.
+        if (goesOn) {
+            setAside.add(process)
+        }
+        // Its own reading, cut off before the conversation stands without a process: from then on the next one may
+        // be raised, and its reading is not this one's to let go of.
+        reading.get()?.takeIf { it.process === process }?.let { output ->
+            reading.compareAndSet(output, null)
+            output.cut()
+        }
         handler = null
         busy = false
         // There is nowhere left to deliver what was swallowed, and no reason to: the conversation with
@@ -1184,7 +1280,8 @@ internal class ClaudeSession(
         return abandoned
     }
 
-    override fun dispose() = stop()
+    /** Not [stop]: a move to another account disposes of this one too, and what it lost is still to be told. */
+    override fun dispose() = answer(takeDown(goesOn = false))
 
     // --- Control channel ------------------------------------------------------
 
@@ -1193,6 +1290,9 @@ internal class ClaudeSession(
      * [askAside]); [cancelOnTimeout] tells the CLI to stop working on a request we no longer wait for,
      * which matters only for one that costs something while it runs. A [watched] request is answered as
      * failed (AwaitedControls.PROCESS_ENDED) when the process goes before answering it - see AwaitedControls.
+     *
+     * [writeApart] has the request written off the caller's thread - first by whoever writes next (see [ahead]) - and
+     * only if it still holds then (see [interrupt]); a request not written is not waited for either.
      */
     private fun control(
         subtype: String,
@@ -1202,6 +1302,7 @@ internal class ClaudeSession(
         timeoutSeconds: Long = CONTROL_TIMEOUT_SECONDS,
         cancelOnTimeout: Boolean = false,
         watched: Boolean = false,
+        writeApart: (() -> Boolean)? = null,
         request: JsonObjectBuilder.() -> Unit = {},
     ) {
         val process = handler ?: run {
@@ -1226,17 +1327,39 @@ internal class ClaudeSession(
             TimeUnit.SECONDS,
         )
 
-        write(
-            process,
-            buildJsonObject {
-                put("request_id", id)
-                put("type", "control_request")
-                putJsonObject("request") {
-                    put("subtype", subtype)
-                    request()
-                }
-            }.toString(),
-        )
+        val payload = buildJsonObject {
+            put("request_id", id)
+            put("type", "control_request")
+            putJsonObject("request") {
+                put("subtype", subtype)
+                request()
+            }
+        }.toString()
+
+        if (writeApart == null) {
+            write(process, payload)
+            return
+        }
+
+        // Put down before the caller is let go, so that what it says next goes in after it; written by a thread of its
+        // own when nobody else writes first.
+        val request = Ahead(process, payload, writeApart) { awaitingControl.take(id) }
+        while (true) {
+            val standing = ahead.get()
+            // A request that no longer holds does not push out one that may - a Stop for a turn that has ended
+            // meanwhile, over the stop a move to another account asked for the next one.
+            if (handler !== process || !writeApart()) {
+                request.dropped()
+                return
+            }
+            if (ahead.compareAndSet(standing, request)) {
+                if (standing == null) break
+                // The one it takes the place of has a thread on its way to the lock already, and that one writes this.
+                standing.dropped()
+                return
+            }
+        }
+        AppExecutorUtil.getAppExecutorService().execute { synchronized(writeLock) { writeAhead() } }
     }
 
     /** Asks the CLI to stop working on a request of ours - the answer then comes back as an error. */
@@ -1333,9 +1456,18 @@ internal class ClaudeSession(
     /**
      * The control channel's answers are not passed upwards: the panel draws the conversation, and this
      * is internal correspondence with the process.
+     *
+     * [from] is the process that said it - null for a line fed by hand (see [heard]).
      */
-    private fun consume(line: String) {
+    private fun consume(line: String, from: OSProcessHandler? = null) {
         if (muted) return
+
+        // A process this conversation took down (see [takeDown]) may still have lines on their way: its output is
+        // handled apart from its reading (see [adopt]), and handling held up by a write catches up only once the
+        // process is gone. What it said is a record and goes on like any other line - a move to another account
+        // keeps it (see ClaudeSessions.close). What it no longer decides is the conversation's state: whoever took
+        // it down has said the tab is free, and a turn it would start or end now is somebody else's.
+        val retired = { from != null && from in buried }
 
         // Not an event, just something said into the shared output: nothing to parse, and the feed has
         // as little use for it as for stderr (see noteDiagnostic).
@@ -1356,8 +1488,9 @@ internal class ClaudeSession(
             ) {
                 // Whatever it turns out to be goes to askPermission, the unreadable included: a request
                 // nobody answers is a turn stopped forever, and the trace it leaves there is the only
-                // explanation such a conversation ever gets.
-                askPermission(payload)
+                // explanation such a conversation ever gets. Not from a process taken down: nobody is left
+                // there to take the answer.
+                if (!retired()) askPermission(payload)
                 return
             }
         }
@@ -1401,12 +1534,13 @@ internal class ClaudeSession(
 
         // And a turn's start by the very first sign of work: the turn could have begun without a send
         // of ours (see noteTurnActivity).
-        if (!turnResult) noteTurnActivity(line)
+        if (!turnResult && !retired()) noteTurnActivity(line)
 
         try {
             consumeEvent(line)
         } finally {
-            if (turnResult) endTurn()
+            // Asked again after the line: the process may have been taken down while it was being handled.
+            if (turnResult && !retired()) endTurn()
         }
     }
 
@@ -1465,7 +1599,10 @@ internal class ClaudeSession(
 
     /** The turn has ended: the panel should clear its work. */
     private fun endTurn() {
+        // Free before it is counted: a Stop that already sees the new count must not see this turn as still running
+        // (see [interrupt]) - it would be taken for the next one's.
         busy = false
+        turnsEnded.incrementAndGet()
         onTurnEnded()
 
         if (renameSent) {
@@ -1745,8 +1882,19 @@ internal class ClaudeSession(
     /** Whether this conversation is waiting for an answer to such a request - otherwise there is nobody to answer. */
     fun isAwaitingPermission(requestId: String): Boolean = awaitingPermission.containsKey(requestId)
 
+    /** What became of a line for the process (see [write]). */
+    private enum class Written {
+        IN,
+
+        /** It broke on the way. Told to the person already, and the turn is ended. */
+        FAILED,
+
+        /** The process was taken down first. Nothing is told: what it means depends on whose line it was. */
+        LEFT_BEHIND,
+    }
+
     /**
-     * A line into the process's input stream. False means the write did not go through.
+     * A line into the process's input stream.
      *
      * Under a lock: several threads may write here at once - the interface one (a person's message),
      * the process one (an answer to a permission) and a background one (a resend of something lost, see
@@ -1757,9 +1905,15 @@ internal class ClaudeSession(
      * may at the same moment be holding its own lock and waiting for a write (see
      * [PromptDeliveries.claim]). Two locks taken in different orders is a panel jammed for good, not
      * just an unlucky send.
+     *
+     * A write the agent is not taking holds the lock until the process goes, and what waited behind it then belongs
+     * to a process taken down: it is not written at all.
      */
-    private fun write(process: OSProcessHandler, payload: String): Boolean {
+    private fun write(process: OSProcessHandler, payload: String): Written {
         val written = synchronized(writeLock) {
+            writeAhead()
+            if (handler !== process) return Written.LEFT_BEHIND
+
             runCatching {
                 process.processInput.write((payload + "\n").toByteArray())
                 process.processInput.flush()
@@ -1767,6 +1921,12 @@ internal class ClaudeSession(
         }
 
         written.onFailure {
+            // Taken down while this was going in - Force stop on a write the agent was not taking. Nothing broke
+            // that the person did not ask for, and there is no turn of it to end: whoever took it down has said the
+            // tab is free, and the turn begun since then, if any, is not this write's. A process the panel took down
+            // by itself is the exception, and only for a message (see [sendPrompt]).
+            if (handler !== process) return Written.LEFT_BEHIND
+
             onError("Failed to talk to claude: ${it.message}")
             // The write into the process did not go through - so there will be no answer from it
             // either: neither this turn nor its result. Without this the panel would be left with an
@@ -1774,7 +1934,25 @@ internal class ClaudeSession(
             endTurn()
         }
 
-        return written.isSuccess
+        return if (written.isSuccess) Written.IN else Written.FAILED
+    }
+
+    /**
+     * Under [writeLock]: the request put down to go in first (see [ahead]), if it is still wanted. A failure is not
+     * told from here - the write after it tells it, or the process's own end, and its answer's wait says the rest.
+     */
+    private fun writeAhead() {
+        val request = ahead.getAndSet(null) ?: return
+
+        if (handler !== request.process || !request.wanted()) {
+            request.dropped()
+            return
+        }
+
+        runCatching {
+            request.process.processInput.write((request.payload + "\n").toByteArray())
+            request.process.processInput.flush()
+        }
     }
 
     // --- Process diagnostics --------------------------------------------------
@@ -1943,74 +2121,161 @@ internal class ClaudeSession(
             }
             .getOrNull() ?: return null
 
+        return adopt(process)
+    }
+
+    /**
+     * [process] becomes this conversation's process: what it says is heard, its end is noticed. Apart from [start]
+     * so that the tests can hand it a process of their own (see AgentPipesTest) - the reading is the same one, and
+     * the reading is what they check.
+     */
+    internal fun adopt(process: OSProcessHandler): OSProcessHandler {
+        // What the process says is handled on a thread of its own, never on the one reading it (see [Reading]).
+        val output = Reading(process)
+
         process.addProcessListener(
             object : ProcessListener {
                 override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
                     when (outputType) {
-                        ProcessOutputTypes.STDOUT -> heard(event.text)
+                        ProcessOutputTypes.STDOUT -> output.add(event.text)
                         ProcessOutputTypes.STDERR -> noteDiagnostic(event.text)
                     }
                 }
 
-                override fun processTerminated(event: ProcessEvent) {
-                    // Whether we killed this one ourselves - asked of the process rather than of the
-                    // conversation, and that is the whole point (see [buried]).
-                    val killedByUs = buried.remove(process)
-
-                    // A funeral for a process that has already been replaced: [restart] takes the old one
-                    // down and raises the next in the same breath, while the platform delivers this event
-                    // afterwards. Everything below belongs to the process standing here NOW - clearing
-                    // its handle would leave the conversation thinking it has none and raising a second.
-                    if (handler != null && handler !== process) return
-
-                    handler = null
-                    busy = false
-                    // The side questions it was answering will not be answered now (see abandonAsides),
-                    // and nor will the requests somebody watches (see AwaitedControls).
-                    abandonAsides()
-                    answer(awaitingControl.abandonWatched())
-                    // What was undelivered went missing along with the process: raising a new one for
-                    // its sake is not what anyone expects from a conversation that has just crashed.
-                    // About the crash itself the panel is told separately, below.
-                    undelivered.forget()
-                    // The questions it was asking died with it. Said out loud, because whoever answers a
-                    // plan or a question card asks first whether the conversation is still waiting (see
-                    // PanelPermissions.awaited): left as "waiting", a remark typed onto a card after the
-                    // crash would be written into a process that is gone instead of being sent as an
-                    // ordinary message - that is, silently lost.
-                    awaitingPermission.clear()
-                    // We stopped it ourselves - this is not a crash, there is nothing to explain to the
-                    // user. But if the process died on its own, any card that was "running" at that
-                    // moment would otherwise hang like that forever.
-                    // Ours to explain only if nobody here took it down. `stopRequested` alone could not
-                    // say so: [restart] clears it the moment the next process starts, and this event for
-                    // the old one arrives after that - so a restart that went exactly to plan was drawn
-                    // in the feed as "Claude Code stopped unexpectedly (exit code 137)".
-                    if (!stopRequested && !killedByUs) {
-                        // Now everything the process said past the stream has become an error: the
-                        // conversation is gone, and there is nothing else left to explain it with.
-                        diagnosticsTail().takeIf { it.isNotEmpty() }?.let(onError)
-                        DiagnosticsLog.note(DiagnosticsLog.AGENT, "claude exited on its own (code ${event.exitCode})")
-                        onCrashed(event.exitCode)
-                    }
-                    onFinished()
-                }
+                // The platform tells the end once everything the process wrote has been read.
+                override fun processTerminated(event: ProcessEvent) = output.end(event.exitCode)
             },
         )
 
-        process.startNotify()
         runCatching { process.process.pid() }.getOrNull()?.let(raised::add)
         onProcessStarted()
         startedAt = System.currentTimeMillis()
         announcedOnce = false
         namedAs = null
         renamedByCommand = false
+        // A message that missed the last process may have marked a turn that never began (see [sendPrompt]).
+        busy = false
+        // Before it is heard from rather than after: its first line has to find it this conversation's process,
+        // and an end that came first would have been written over by this line - a dead process taken for a live one.
+        reading.set(output)
         handler = process
+        process.startNotify()
         // Not a launch argument: the setting is JSON, and a quotation mark in an argument is cut off by
         // `cmd.exe` on Windows along with everything after it (see ClaudeLaunch). Written as the process's
         // first line instead, which the CLI takes before the first message (measured on 2.1.293).
         if (fastMode) sendFastMode(true)
         return process
+    }
+
+    /** [process] has ended - told after the last of what it said (see [adopt]). */
+    private fun terminated(process: OSProcessHandler, exitCode: Int) {
+        // Whether we killed this one ourselves - asked of the process rather than of the
+        // conversation, and that is the whole point (see [buried]).
+        val killedByUs = buried.remove(process)
+
+        // A funeral for a process that has already been replaced: [restart] takes the old one
+        // down and raises the next in the same breath, while the platform delivers this event
+        // afterwards. Everything below belongs to the process standing here NOW - clearing
+        // its handle would leave the conversation thinking it has none and raising a second.
+        // Asked once a restart under way is over, for the reason a message is told of then (see [sendPrompt]).
+        if (synchronized(restarting) { handler != null && handler !== process }) return
+
+        handler = null
+        busy = false
+        // The side questions it was answering will not be answered now (see abandonAsides),
+        // and nor will the requests somebody watches (see AwaitedControls).
+        abandonAsides()
+        answer(awaitingControl.abandonWatched())
+        // What was undelivered went missing along with the process: raising a new one for
+        // its sake is not what anyone expects from a conversation that has just crashed.
+        // About the crash itself the panel is told separately, below.
+        undelivered.forget()
+        // The questions it was asking died with it. Said out loud, because whoever answers a
+        // plan or a question card asks first whether the conversation is still waiting (see
+        // PanelPermissions.awaited): left as "waiting", a remark typed onto a card after the
+        // crash would be written into a process that is gone instead of being sent as an
+        // ordinary message - that is, silently lost.
+        awaitingPermission.clear()
+        // We stopped it ourselves - this is not a crash, there is nothing to explain to the
+        // user. But if the process died on its own, any card that was "running" at that
+        // moment would otherwise hang like that forever.
+        // Ours to explain only if nobody here took it down. `stopRequested` alone could not
+        // say so: [restart] clears it the moment the next process starts, and this event for
+        // the old one arrives after that - so a restart that went exactly to plan was drawn
+        // in the feed as "Claude Code stopped unexpectedly (exit code 137)".
+        if (!stopRequested && !killedByUs) {
+            // Now everything the process said past the stream has become an error: the
+            // conversation is gone, and there is nothing else left to explain it with.
+            diagnosticsTail().takeIf { it.isNotEmpty() }?.let(onError)
+            DiagnosticsLog.note(DiagnosticsLog.AGENT, "claude exited on its own (code $exitCode)")
+            onCrashed(exitCode)
+        }
+        onFinished()
+    }
+
+    /**
+     * One process's output, on its way to [consume].
+     *
+     * Handled on a thread of its own, never on the platform's thread that reads it. Handling a line may write into
+     * the process - a turn's end lets the queue out (see ClaudeSessionHub.runQueued), and its message goes straight
+     * in - and the agent does not take its input while it is busy writing output of its own. A write it could not
+     * take held the reading, the agent stood writing into a pipe nobody emptied, and the two waited for each other
+     * for good: on Windows, where a pipe holds 4 KB, a long queued message never reached the agent and the tab stood
+     * "running" until the IDE was restarted. One thread per process keeps the lines in order, and its end is told
+     * on the same thread, after them. Its own lines too, never glued to the next process's.
+     */
+    private inner class Reading(val process: OSProcessHandler) {
+        private val handling = AppExecutorUtil.createBoundedApplicationPoolExecutor("Amazing Claude Code agent output", 1)
+
+        /** The chunks handed over so far, and the last of them that went with a take-down - see [cut]. */
+        private val received = AtomicLong()
+
+        @Volatile
+        private var cutThrough = 0L
+
+        /** The chunk being handled, and the cut the lines were last started afresh after - the handling thread's alone. */
+        private var chunk = 0L
+        private var freshAfter = 0L
+
+        private val lines = StreamLines { line ->
+            // Cut off while this chunk was being handled: the rest of it goes with the process.
+            if (chunk <= cutThrough) return@StreamLines
+            // A process already replaced by the next one says nothing more here - the rule its end goes by.
+            val current = handler
+            if (current == null || current === process) consume(line, process)
+        }
+
+        fun add(text: String) {
+            val number = received.incrementAndGet()
+
+            handling.execute {
+                val cut = cutThrough
+                if (number <= cut) return@execute
+                // The first chunk after a cut starts afresh: a line half put together before it went with the process.
+                if (cut > freshAfter) {
+                    lines.reset()
+                    freshAfter = cut
+                }
+                chunk = number
+                lines.append(text)
+            }
+        }
+
+        fun end(exitCode: Int) = handling.execute {
+            reading.compareAndSet(this@Reading, null)
+            terminated(process, exitCode)
+        }
+
+        /**
+         * The process is taken down: what it said up to now and was not handled yet goes with it. Handled as it came
+         * in, the reading used to lose only the line half put together; handled apart, it can be lines behind, and
+         * those would reach whatever the tab holds by now - a turn's end, a /clear. What it says after this is handled
+         * as before (a move to another account keeps it, see ClaudeSessions.close). Nothing here waits for the
+         * handling thread: it may be standing in a write.
+         */
+        fun cut() {
+            cutThrough = received.get()
+        }
     }
 
     /** What a fork's first launch is given - see [forkLaunch]. [from] null raises a conversation of nothing. */
@@ -2121,29 +2386,32 @@ internal class ClaudeSession(
      * (PromptDelivery.match), and the name the model is asked for reads [text] alone. As a block of its own,
      * wrapped the way the CLI wraps its own notes to the model, each of them leaves it out by itself, and the
      * feed draws it as a line under the message rather than as something said (see feed/editorContext.ts).
+     *
+     * A slash command is the other way round: its images go before it. The CLI expands a command only when its
+     * text is the last block of the message and starts with the slash itself (measured on 2.1.357) - with a
+     * picture after it "/deploy" reached the agent as bare text, and the agent answered that it knew no such
+     * skill.
      */
-    private fun userMessage(text: String, images: List<ImageAttachment>, context: String?, uuid: String?): String = buildJsonObject {
+    internal fun userMessage(text: String, images: List<ImageAttachment>, context: String?, uuid: String?): String = buildJsonObject {
+        val command = PromptDelivery.isCommand(text)
+
         put("type", "user")
         // The CLI files the message under this name rather than one of its own (see [sendPrompt]).
         uuid?.let { put("uuid", it) }
         putJsonObject("message") {
             put("role", "user")
             putJsonArray("content") {
+                if (command) {
+                    addImages(images)
+                }
                 addJsonObject {
                     put("type", "text")
-                    put("text", text)
+                    put("text", if (command) text.trimStart() else text)
                 }
                 // The order is the CLI's own: the text with its [Image #N] placeholders comes first, and
                 // after it the images' bytes in the order they were pasted in.
-                for (image in images) {
-                    addJsonObject {
-                        put("type", "image")
-                        putJsonObject("source") {
-                            put("type", "base64")
-                            put("media_type", image.mediaType)
-                            put("data", image.data)
-                        }
-                    }
+                if (!command) {
+                    addImages(images)
                 }
                 if (context != null) {
                     addJsonObject {
@@ -2154,6 +2422,19 @@ internal class ClaudeSession(
             }
         }
     }.toString()
+
+    private fun JsonArrayBuilder.addImages(images: List<ImageAttachment>) {
+        for (image in images) {
+            addJsonObject {
+                put("type", "image")
+                putJsonObject("source") {
+                    put("type", "base64")
+                    put("media_type", image.mediaType)
+                    put("data", image.data)
+                }
+            }
+        }
+    }
 
     private companion object {
         val SESSION_ID = Regex("\"session_id\"\\s*:\\s*\"([^\"]+)\"")

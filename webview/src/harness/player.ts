@@ -24,6 +24,9 @@ import type { Scenario, ScenarioStep } from './types'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** How many steps of a jump go one after another before the browser gets a turn - see jumpTo. */
+const BREATH_STEPS = 20
+
 /**
  * The clock the panel reads while a frame is photographed.
  *
@@ -934,8 +937,8 @@ const answerToTerminal = (sessionId: string): void => {
 
 /**
  * Return to chat: the terminal is closed, its process ends, and the turn made there is played into the feed
- * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay with no cursor, so the mark over
- * the feed stays where it was.
+ * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay marked as a tail, so the mark
+ * over the feed stays where it was.
  */
 const answerFromTerminal = (sessionId: string): void => {
   const line = (event: unknown): void => {
@@ -954,7 +957,7 @@ const answerFromTerminal = (sessionId: string): void => {
       uuid: `t-${sessionId}-2`,
       message: { content: [{ type: 'text', text: 'Done in the terminal: both migrations applied, no drift left.' }] },
     })
-    window.__accReceive?.({ type: 'replayFinished', sessionId } as never)
+    window.__accReceive?.({ type: 'replayFinished', sessionId, tail: true } as never)
   }, 400)
 }
 
@@ -1380,6 +1383,11 @@ const PANEL_KEYS = ((): {
         closeTab: [[cmd, cap('W')]],
         reopenTab: [[cap('Shift'), cmd, cap('T')]],
         queue: [[alt, enter]],
+        // Unbound on a Mac: Option with an arrow is the caret's there (see plugin.xml).
+        previousPrompt: [],
+        nextPrompt: [],
+        firstPrompt: [],
+        toBottom: [],
         openPanel: [],
       },
       press: (event) => {
@@ -1402,6 +1410,10 @@ const PANEL_KEYS = ((): {
       closeTab: [[cap('Ctrl'), cap('F4')]],
       reopenTab: [[cap('Ctrl'), cap('Shift'), cap('T')]],
       queue: [[alt, enter]],
+      previousPrompt: [[alt, cap('', 'up')]],
+      nextPrompt: [[alt, cap('', 'down')]],
+      firstPrompt: [],
+      toBottom: [],
       openPanel: [],
     },
     press: (event) => {
@@ -1411,6 +1423,8 @@ const PANEL_KEYS = ((): {
       if (event.ctrlKey && event.shiftKey && event.code === 'KeyT') return 'reopenTab'
       if (event.ctrlKey && event.key === 'F4') return 'closeTab'
       if (event.altKey && event.key === 'Enter') return 'queue'
+      if (event.altKey && event.key === 'ArrowUp') return 'previousPrompt'
+      if (event.altKey && event.key === 'ArrowDown') return 'nextPrompt'
       return null
     },
   }
@@ -2196,12 +2210,18 @@ export class ScenarioPlayer {
       await this.dispatch(step, false)
     }
 
+    let played = 0
     for (let index = 0; index <= targetIndex; index += 1) {
       if (this.runId !== myRun) return
 
       for (const step of scenario.checkpoints[index]!.steps) {
         if (this.runId !== myRun) return
         await this.dispatch(step, false)
+
+        // Every event is drawn before the next one is handed over (see deliver), and fifty of those with
+        // nothing in between is what React takes for an endless loop - and it stops the panel there.
+        played += 1
+        if (played % BREATH_STEPS === 0) await sleep(0)
       }
     }
   }
