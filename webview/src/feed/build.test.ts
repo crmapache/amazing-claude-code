@@ -1,4 +1,4 @@
-import { modeShortLabel } from '../catalog'
+import { modelLabel, modeShortLabel, resolvePanelModel } from '../catalog'
 import { en } from '../i18n/en'
 import { limitWindowName } from './usage'
 import { readFileSync } from 'node:fs'
@@ -542,6 +542,25 @@ const modelSwitches = (state: PanelState) => state.items.filter((item) => item.k
 const stuckPicks = (state: PanelState) => state.items.filter((item) => item.kind === 'modelStuck')
 
 describe('the model swapped by the CLI itself', () => {
+  it.each([
+    ['proxy-2.1-prod/claude-opus-4-6[1m]', 'Opus 4.6 1M'],
+    ['teams/claude-opus-4-6-thinking[1m]', 'Opus 1M'],
+  ])('keeps the window when %s signs with the model ID alone', (route, caption) => {
+    const models = [{ value: 'opus', label: 'Opus', description: '', resolved: route }]
+    for (const model of [route, 'opus']) {
+      const born = reducePanel(initialPanelState, { kind: 'modelApplied', model, resolved: route, born: true })
+      const state = play([initEvent(route), signedTextEvent('claude-opus-4-6', 'ok')], born)
+      expect(modelSwitches(state)).toHaveLength(0)
+      expect(modelLabel(resolvePanelModel(state, models, model))).toBe(caption)
+      if (model === route) expect(contextOf(state).limit).toBe(1_000_000)
+    }
+  })
+
+  it('notices a Vertex generation change even with a snapshot date', () => {
+    const vertex = play([initEvent('claude-opus-4-5@20251101'), signedTextEvent('claude-opus-4-1@20250805', 'ok')])
+    expect(modelSwitches(vertex)).toHaveLength(1)
+  })
+
   const reason = "Fable 5's safeguards flagged this message. Switched to Opus 4.8."
 
   it("names the swap in the feed, with the reason in the CLI's own words", () => {
@@ -3437,6 +3456,8 @@ describe('the live counter of the current turn (turnStartedAt)', () => {
     // new one rather than the very same one, otherwise useReducer decides there is nothing to render and
     // the counter beside "Claude is thinking" does not move.
     expect(ticked).not.toBe(running)
+    expect(ticked.items).toBe(running.items)
+    expect(ticked.background).toBe(running.background)
     expect(ticked.turnStartedAt).toBe(1_700_000_000_000)
   })
 

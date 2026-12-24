@@ -56,6 +56,8 @@ import io.github.crmapache.amazingclaudecode.webview.WebviewHost
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.GraphicsEnvironment
+import java.awt.event.HierarchyEvent
+import java.awt.event.HierarchyListener
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JButton
@@ -336,6 +338,15 @@ internal class ClaudePanel(
         ) { message -> handleWebviewMessage(message) }
         webview = host
 
+        // The offscreen page still reports document.visibilityState == "visible" when the tool
+        // window is closed. Watch the actual component, including a change of its parent's visibility.
+        val component = host.component
+        val visibility = HierarchyListener { event ->
+            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) sendPanelVisibility()
+        }
+        component.addHierarchyListener(visibility)
+        Disposer.register(lifetime) { component.removeHierarchyListener(visibility) }
+
         // Dragging files into the panel: inside the IDE that goes past the embedded browser, so we take
         // it here - see WebviewFileDrop.
         WebviewFileDrop.install(
@@ -523,6 +534,9 @@ internal class ClaudePanel(
                 if (late) webview?.component?.let { show(it) }
                 // Whatever the page already has: after a reload of the page alone (the conversations
                 // outlive it now) only the tail is worth sending.
+                // A reload has no hierarchy change of its own. Read the current state on the EDT,
+                // alongside the hierarchy listener, so a delayed ready cannot undo a newer hide.
+                ApplicationManager.getApplication().invokeLater({ sendPanelVisibility() }, ModalityState.any())
                 hub.attach(client.id, seenSequences(payload))
                 sendDrafts()
                 sendDockAnchor()
@@ -1272,6 +1286,12 @@ internal class ClaudePanel(
                 }
             },
         )
+    }
+
+    private fun sendPanelVisibility() {
+        if (alive.isDisposed) return
+        val host = webview ?: return
+        host.send("""{"type":"panelVisibility","showing":${host.component.isShowing}}""")
     }
 
     private fun sendDockAnchor() {

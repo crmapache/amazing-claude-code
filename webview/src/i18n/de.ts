@@ -947,19 +947,19 @@ export const de: Dict = {
   },
 
   models: {
-    default: { label: 'Standard (empfohlen)', sub: 'Nimm das Modell, mit dem diese Sitzung startet.' },
-    opus: { sub: 'Opus 5 · Am besten für den Alltag und komplexe Aufgaben' },
+    default: { label: 'Standard (empfohlen)', sub: 'Nimm das Standardmodell von Claude Code.' },
+    opus: { sub: 'Am besten für den Alltag und komplexe Aufgaben' },
     opus1m: {
       label: 'Opus (1M Kontext)',
-      sub: 'Opus 5 mit 1M Kontext · Für lange Sitzungen in großen Codebasen',
+      sub: 'Für lange Sitzungen in großen Codebasen',
     },
-    fable: { sub: 'Fable 5.1 · Für die schwersten und längsten Aufgaben' },
-    sonnet: { sub: 'Sonnet 5 · Sparsam bei Routineaufgaben' },
+    fable: { sub: 'Für die schwersten und längsten Aufgaben' },
+    sonnet: { sub: 'Sparsam bei Routineaufgaben' },
     sonnet1m: {
       label: 'Sonnet (1M Kontext)',
-      sub: 'Sonnet 5 mit 1M Kontext · Für lange Sitzungen in großen Codebasen',
+      sub: 'Für lange Sitzungen in großen Codebasen',
     },
-    haiku: { sub: 'Haiku 4.5 · Am schnellsten bei kurzen Antworten' },
+    haiku: { sub: 'Am schnellsten bei kurzen Antworten' },
     opusplan: { label: 'Opus im Plan-Modus', sub: 'Opus im Plan-Modus, sonst Sonnet' },
     unavailable: 'nicht verfügbar',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1752,6 +1752,7 @@ export const de: Dict = {
     decision: {
       planWaiting: 'Ein Plan wartet',
       questionOf: (n, total) => `Frage ${n} von ${total}`,
+      tabClosed: { title: 'Der Tab ist geschlossen', message: 'Deine Antwort wurde nicht gesendet.' },
       nothingWaiting: 'Hier wartet nichts mehr auf dich.',
       openConversation: 'Gespräch öffnen',
       nextQuestion: 'Nächste Frage',

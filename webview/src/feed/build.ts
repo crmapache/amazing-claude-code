@@ -769,13 +769,12 @@ export const beginsMidway = (items: FeedItem[]): boolean =>
  * zero.
  */
 const tickDurations = (state: PanelState, now: number): PanelState => {
-  if (Object.keys(state.startedAt).length === 0 && !state.turnStartedAt && !state.retry) return state
+  // The status line needs a new clock reading even when no card has a timer. In that case the
+  // history and the background list can keep their identity across the tick.
+  const clock = Boolean(state.turnStartedAt || state.retry || state.stopRequestedAt)
+  if (Object.keys(state.startedAt).length === 0) return clock ? { ...state } : state
 
-  // A chain of retries moves nothing in the feed by itself, but the countdown in the status line is
-  // computed from the current time - without a new state it would freeze at the second the attempt failed
-  // (see streamStatus in App.tsx).
-  let changed = Boolean(state.turnStartedAt) || Boolean(state.retry)
-
+  let changed = clock
   const background = state.background.map((task) => {
     const started = state.startedAt[task.id]
     if (!started) return task

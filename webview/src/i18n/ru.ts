@@ -1057,19 +1057,19 @@ export const ru: Dict = {
   },
 
   models: {
-    default: { label: 'По умолчанию (рекомендуем)', sub: 'Модель, с которой начинается эта сессия.' },
-    opus: { sub: 'Opus 5 · Лучший для повседневных и сложных задач' },
+    default: { label: 'По умолчанию (рекомендуем)', sub: 'Модель Claude Code по умолчанию.' },
+    opus: { sub: 'Лучший для повседневных и сложных задач' },
     opus1m: {
       label: 'Opus (контекст 1M)',
-      sub: 'Opus 5 с контекстом 1M · Для долгих сессий на больших кодовых базах',
+      sub: 'Для долгих сессий на больших кодовых базах',
     },
-    fable: { sub: 'Fable 5.1 · Для самых сложных и долгих задач' },
-    sonnet: { sub: 'Sonnet 5 · Экономный на рутинных задачах' },
+    fable: { sub: 'Для самых сложных и долгих задач' },
+    sonnet: { sub: 'Экономный на рутинных задачах' },
     sonnet1m: {
       label: 'Sonnet (контекст 1M)',
-      sub: 'Sonnet 5 с контекстом 1M · Для долгих сессий на больших кодовых базах',
+      sub: 'Для долгих сессий на больших кодовых базах',
     },
-    haiku: { sub: 'Haiku 4.5 · Самый быстрый на коротких ответах' },
+    haiku: { sub: 'Самый быстрый на коротких ответах' },
     opusplan: { label: 'Opus в режиме плана', sub: 'Opus в режиме плана, Sonnet во всём остальном' },
     unavailable: 'недоступна',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1921,6 +1921,7 @@ export const ru: Dict = {
     decision: {
       planWaiting: 'Ждёт план',
       questionOf: (n, total) => `Вопрос ${n} из ${total}`,
+      tabClosed: { title: 'Вкладка закрыта', message: 'Ответ не отправлен.' },
       nothingWaiting: 'Здесь вас больше ничего не ждёт.',
       openConversation: 'Открыть разговор',
       nextQuestion: 'Следующий вопрос',

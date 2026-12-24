@@ -20,6 +20,7 @@ import io.github.crmapache.amazingclaudecode.claude.SessionClient
 import io.github.crmapache.amazingclaudecode.claude.SessionLaunch
 import io.github.crmapache.amazingclaudecode.claude.SessionSnapshot
 import io.github.crmapache.amazingclaudecode.claude.StartingChoice
+import io.github.crmapache.amazingclaudecode.claude.accounts.ClaudeAccounts
 import io.github.crmapache.amazingclaudecode.editor.UndiffedEdits
 import io.github.crmapache.amazingclaudecode.feedback.DiagnosticsLog
 import io.github.crmapache.amazingclaudecode.stats.StatsLedger
@@ -1333,11 +1334,9 @@ internal class RemoteAgent : Disposable {
                 // the message as one it has never heard of, so the phone offers no field to type them in.
                 add(CAP_TELL)
             }
-            // The catalogue of models, so a conversation started from a phone can be started on a
-            // chosen one. It belongs to the machine rather than to a project - it is what this
-            // installation of the CLI offers, bans by an organization included - so it is asked of
-            // whichever project has already learned it and sent once (see ProjectUsage.sendModels).
-            models()?.let { put("models", it) }
+            // The catalogue and starting choices must refer to the same account, even during a switch.
+            val account = ClaudeAccounts.getInstance().currentId
+            models(account)?.let { put("models", it) }
             // And what is chosen at the desk, so that a phone offering the same choice can start from
             // it rather than from an invention of its own. Empty fields travel as they are: empty means
             // "however Claude Code is configured here", which is a real answer and not a missing one.
@@ -1346,8 +1345,8 @@ internal class RemoteAgent : Disposable {
                 // opening a conversation names the model in the request itself, and a request naming
                 // the last pick would walk straight past a model pinned at the desk, or past the one the
                 // chosen account was last left on (see StartingChoice).
-                put("model", StartingChoice.model())
-                put("effort", StartingChoice.effort())
+                put("model", StartingChoice.model(account))
+                put("effort", StartingChoice.effort(account))
                 put("mode", ClaudePreferences.mode)
             }
             // And the models added by hand, beside the catalogue and for the same reason: the setting is
@@ -1459,21 +1458,12 @@ internal class RemoteAgent : Disposable {
         return body
     }
 
-    /**
-     * The model catalogue, from whichever project has one.
-     *
-     * The first that answers rather than a merge: the list comes from the CLI on this machine and is
-     * the same wherever it is asked from. A project that has never had a conversation has not asked
-     * for it, which is why the search runs at all rather than taking the first project.
-     */
-    private fun models(): JsonArray? {
+    /** The first open project with a nonempty catalogue for this account. */
+    private fun models(account: String): JsonArray? {
         for (attachment in projects.values) {
             if (attachment.project.isDisposed) continue
 
-            val message = attachment.hub.projectFact("models") ?: continue
-            val models = runCatching { Json.parseToJsonElement(message).jsonObject["models"] }
-                .getOrNull() as? JsonArray ?: continue
-
+            val models = attachment.hub.modelsFor(account) ?: continue
             if (models.isNotEmpty()) return models
         }
 
