@@ -940,19 +940,19 @@ export const ja: Dict = {
   },
 
   models: {
-    default: { label: '標準（おすすめ）', sub: 'このセッションが始まったときのモデルを使います。' },
-    opus: { sub: 'Opus 5 · 日常から複雑な作業まで一番の選択' },
+    default: { label: '標準（おすすめ）', sub: 'Claude Code の標準モデルを使います。' },
+    opus: { sub: '日常から複雑な作業まで一番の選択' },
     opus1m: {
       label: 'Opus（100万コンテキスト）',
-      sub: 'Opus 5、100万コンテキスト · 大きなコードベースでの長いセッション向け',
+      sub: '大きなコードベースでの長いセッション向け',
     },
-    fable: { sub: 'Fable 5.1 · いちばん難しく長い作業に' },
-    sonnet: { sub: 'Sonnet 5 · 定型作業を効率よく' },
+    fable: { sub: 'いちばん難しく長い作業に' },
+    sonnet: { sub: '定型作業を効率よく' },
     sonnet1m: {
       label: 'Sonnet（100万コンテキスト）',
-      sub: 'Sonnet 5、100万コンテキスト · 大きなコードベースでの長いセッション向け',
+      sub: '大きなコードベースでの長いセッション向け',
     },
-    haiku: { sub: 'Haiku 4.5 · 短い返答なら最速' },
+    haiku: { sub: '短い返答なら最速' },
     opusplan: { label: 'Opus 計画モード', sub: '計画モードは Opus、それ以外は Sonnet' },
     unavailable: '利用できません',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1756,6 +1756,7 @@ export const ja: Dict = {
     decision: {
       planWaiting: '計画が待っています',
       questionOf: (n, total) => `質問 ${n}／${total}`,
+      tabClosed: { title: 'タブは閉じられています', message: '返信は送信されませんでした。' },
       nothingWaiting: 'ここで待っているものはもうありません。',
       openConversation: '会話を開く',
       nextQuestion: '次の質問',

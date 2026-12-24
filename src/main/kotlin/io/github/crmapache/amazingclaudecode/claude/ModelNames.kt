@@ -58,10 +58,26 @@ internal object ModelNames {
 
         return names.any { name ->
             val known = key(name)
-            (known == wanted || known == family(wanted) || family(known) == wanted) &&
+            (known == wanted || known == family(wanted) || family(known) == wanted || sameBuild(name, model)) &&
                 (mark.isEmpty() || markOf(name) == mark)
         }
     }
+
+    /**
+     * One dated build in two spellings: Vertex's catalogue lists `claude-opus-4-1@20250805`, and the answers
+     * it gives are signed `claude-opus-4-1-20250805`.
+     *
+     * The keys of the two differ (the `@` swallows the last digit of the version), so a conversation opened
+     * from the history on Vertex was refused the very model it was held on and came up on the account's
+     * default. The signature is safe to launch on as it is: the CLI turns it into the provider's spelling
+     * itself (checked on 2.1.355 against a stub of Vertex).
+     *
+     * Beside [key] rather than inside it: a key that read the `@` would also start telling Vertex's builds
+     * apart where they are held as one today, and refuse models that launch now.
+     */
+    fun sameBuild(one: String, other: String): Boolean = dashed(one) == dashed(other)
+
+    private fun dashed(model: String): String = unmarked(model.lowercase()).replace('@', '-')
 
     /**
      * Whether the signature under an answer names a model at all.

@@ -1059,19 +1059,19 @@ export const uk: Dict = {
   },
 
   models: {
-    default: { label: 'За замовчуванням (рекомендуємо)', sub: 'Модель, з якої починається ця сесія.' },
-    opus: { sub: 'Opus 5 · Найкращий для щоденних і складних задач' },
+    default: { label: 'За замовчуванням (рекомендуємо)', sub: 'Модель Claude Code за замовчуванням.' },
+    opus: { sub: 'Найкращий для щоденних і складних задач' },
     opus1m: {
       label: 'Opus (контекст 1M)',
-      sub: 'Opus 5 з контекстом 1M · Для довгих сесій на великих кодових базах',
+      sub: 'Для довгих сесій на великих кодових базах',
     },
-    fable: { sub: 'Fable 5.1 · Для найскладніших і найдовших задач' },
-    sonnet: { sub: 'Sonnet 5 · Ощадливий на рутинних задачах' },
+    fable: { sub: 'Для найскладніших і найдовших задач' },
+    sonnet: { sub: 'Ощадливий на рутинних задачах' },
     sonnet1m: {
       label: 'Sonnet (контекст 1M)',
-      sub: 'Sonnet 5 з контекстом 1M · Для довгих сесій на великих кодових базах',
+      sub: 'Для довгих сесій на великих кодових базах',
     },
-    haiku: { sub: 'Haiku 4.5 · Найшвидший на коротких відповідях' },
+    haiku: { sub: 'Найшвидший на коротких відповідях' },
     opusplan: { label: 'Opus у режимі плану', sub: 'Opus у режимі плану, Sonnet в усьому іншому' },
     unavailable: 'недоступна',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1962,6 +1962,7 @@ export const uk: Dict = {
     decision: {
       planWaiting: 'Чекає план',
       questionOf: (n, total) => `Питання ${n} з ${total}`,
+      tabClosed: { title: 'Вкладку закрито', message: 'Відповідь не надіслано.' },
       nothingWaiting: 'Тут вас більше нічого не чекає.',
       openConversation: 'Відкрити розмову',
       nextQuestion: 'Наступне питання',

@@ -2069,8 +2069,10 @@ internal class ScenarioEngine(
          * answer, which is the one thing an interrupt would destroy: the question would die with the turn,
          * and resuming would put the run back to waiting for an answer nobody can give any more. So a
          * pause over a question is simply a pause: nothing was running, and nothing is stopped.
+         *
+         * One waiting for its helpers has no turn open, and is interrupted for theirs (see [turnOver]).
          */
-        if (phase == Phase.CARD) card?.interrupt()
+        if (phase == Phase.CARD) card?.interrupt(whenIdle = true)
         interrupting = false
 
         // What it was doing has to be remembered before the phase is overwritten: resuming is asking the

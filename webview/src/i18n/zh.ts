@@ -938,19 +938,19 @@ export const zh: Dict = {
   },
 
   models: {
-    default: { label: '默认（推荐）', sub: '沿用本次会话启动时的模型。' },
-    opus: { sub: 'Opus 5 · 日常与复杂任务的首选' },
+    default: { label: '默认（推荐）', sub: '使用 Claude Code 的默认模型。' },
+    opus: { sub: '日常与复杂任务的首选' },
     opus1m: {
       label: 'Opus（100 万上下文）',
-      sub: 'Opus 5，100 万上下文 · 适合大型代码库上的长会话',
+      sub: '适合大型代码库上的长会话',
     },
-    fable: { sub: 'Fable 5.1 · 最难、最长的任务' },
-    sonnet: { sub: 'Sonnet 5 · 处理常规任务更省' },
+    fable: { sub: '最难、最长的任务' },
+    sonnet: { sub: '处理常规任务更省' },
     sonnet1m: {
       label: 'Sonnet（100 万上下文）',
-      sub: 'Sonnet 5，100 万上下文 · 适合大型代码库上的长会话',
+      sub: '适合大型代码库上的长会话',
     },
-    haiku: { sub: 'Haiku 4.5 · 简短回答最快' },
+    haiku: { sub: '简短回答最快' },
     opusplan: { label: 'Opus 计划模式', sub: '计划模式用 Opus，其余用 Sonnet' },
     unavailable: '不可用',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1746,6 +1746,7 @@ export const zh: Dict = {
     decision: {
       planWaiting: '有计划在等你',
       questionOf: (n, total) => `第 ${n} 个问题，共 ${total} 个`,
+      tabClosed: { title: '标签页已关闭', message: '你的回复未发送。' },
       nothingWaiting: '这里没有需要你处理的事情了。',
       openConversation: '打开对话',
       nextQuestion: '下一个问题',
