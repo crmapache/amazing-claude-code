@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -2385,29 +2386,32 @@ internal class ClaudeSession(
      * (PromptDelivery.match), and the name the model is asked for reads [text] alone. As a block of its own,
      * wrapped the way the CLI wraps its own notes to the model, each of them leaves it out by itself, and the
      * feed draws it as a line under the message rather than as something said (see feed/editorContext.ts).
+     *
+     * A slash command is the other way round: its images go before it. The CLI expands a command only when its
+     * text is the last block of the message and starts with the slash itself (measured on 2.1.357) - with a
+     * picture after it "/deploy" reached the agent as bare text, and the agent answered that it knew no such
+     * skill.
      */
-    private fun userMessage(text: String, images: List<ImageAttachment>, context: String?, uuid: String?): String = buildJsonObject {
+    internal fun userMessage(text: String, images: List<ImageAttachment>, context: String?, uuid: String?): String = buildJsonObject {
+        val command = PromptDelivery.isCommand(text)
+
         put("type", "user")
         // The CLI files the message under this name rather than one of its own (see [sendPrompt]).
         uuid?.let { put("uuid", it) }
         putJsonObject("message") {
             put("role", "user")
             putJsonArray("content") {
+                if (command) {
+                    addImages(images)
+                }
                 addJsonObject {
                     put("type", "text")
-                    put("text", text)
+                    put("text", if (command) text.trimStart() else text)
                 }
                 // The order is the CLI's own: the text with its [Image #N] placeholders comes first, and
                 // after it the images' bytes in the order they were pasted in.
-                for (image in images) {
-                    addJsonObject {
-                        put("type", "image")
-                        putJsonObject("source") {
-                            put("type", "base64")
-                            put("media_type", image.mediaType)
-                            put("data", image.data)
-                        }
-                    }
+                if (!command) {
+                    addImages(images)
                 }
                 if (context != null) {
                     addJsonObject {
@@ -2418,6 +2422,19 @@ internal class ClaudeSession(
             }
         }
     }.toString()
+
+    private fun JsonArrayBuilder.addImages(images: List<ImageAttachment>) {
+        for (image in images) {
+            addJsonObject {
+                put("type", "image")
+                putJsonObject("source") {
+                    put("type", "base64")
+                    put("media_type", image.mediaType)
+                    put("data", image.data)
+                }
+            }
+        }
+    }
 
     private companion object {
         val SESSION_ID = Regex("\"session_id\"\\s*:\\s*\"([^\"]+)\"")
