@@ -300,6 +300,32 @@ class ClaudeHistoryTest {
         assertEquals(2, scan.messages)
     }
 
+    // Sent with a picture, a built-in command keeps its wrapping as a block beside it rather than as a bare
+    // string - and it is a command all the same: neither its tags nor the picture's placeholder is a name.
+    @Test
+    fun `a command sent with a picture is still a command`() {
+        val clear = """{"type":"user","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA"}},""" +
+            """{"type":"text","text":"<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args>[Image #1]</command-args>"}]}}"""
+
+        assertEquals("/clear", ClaudeHistory.scan(sequenceOf(clear)).title)
+        assertEquals(
+            "bring the sandbox up",
+            ClaudeHistory.scan(
+                sequenceOf(clear, """{"type":"user","message":{"role":"user","content":"bring the sandbox up"}}"""),
+            ).title,
+        )
+    }
+
+    // A person's own command keeps only its wrapping under the message: the pictures go into the record below.
+    @Test
+    fun `a picture's placeholder stays out of the command a conversation is named by`() {
+        val lines = sequenceOf(
+            """{"type":"user","message":{"role":"user","content":"<command-message>task</command-message>\n<command-name>/task</command-name>\n<command-args>fix the footer [Image #1] here</command-args>"}}""",
+        )
+
+        assertEquals("/task fix the footer here", ClaudeHistory.scan(lines).title)
+    }
+
     // A card holds as many messages as the person wrote - not as many entries as the file happens to
     // have. The transcript records every tool result and every command's wrapping as the person's
     // messages: counting by those parted ways with what was on screen tenfold.

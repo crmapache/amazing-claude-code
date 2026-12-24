@@ -1230,18 +1230,19 @@ internal object ClaudeHistory {
      * None of them will do as a title literally: null means a real message from the person, not an
      * internal one; "" means internal, with nothing to show; a non-empty string is the command itself,
      * the one meaningful thing the wrapping holds.
+     *
+     * The wrapping is a bare string until the command was sent with a picture: a built-in one (/clear,
+     * /compact) then keeps it as a block beside the picture's.
      */
     internal fun serviceReplica(payload: JsonObject): String? {
-        val content = payload["message"]?.jsonObject?.get("content") as? JsonPrimitive ?: return null
-        if (!content.isString) return null
-        val text = content.content.trim()
+        val text = firstBlock(payload).trim()
 
         return when {
             // The order of tags in the wrapping is not fixed: built-in commands (/model, /compact) put
             // the name first, skills and plugins the caption. The parsing used to expect only the first
             // order, and a conversation started by a skill was listed as a raw
             // "<command-message>task</command-message>".
-            text.startsWith("<command-name>") || text.startsWith("<command-message>") -> commandTitle(text)
+            text.startsWith("<command-name>") || text.startsWith("<command-message>") -> stripImageTags(commandTitle(text))
             text.startsWith("<local-command-") || text.startsWith("<task-notification>") -> ""
             else -> null
         }
@@ -1276,6 +1277,18 @@ internal object ClaudeHistory {
      * as the native picker shows it.
      */
     internal fun firstText(payload: JsonObject): String {
+        val rawLines = withoutShellText(firstBlock(payload)).lineSequence().filter { it.isNotBlank() }.toList()
+        val meaningful = rawLines
+            .map { stripImageTags(it) }
+            .filter { it.isNotEmpty() && !isAttachmentLine(it) }
+
+        val joined = meaningful.ifEmpty { rawLines.takeLast(1) }.joinToString(" ")
+
+        return truncateAtWord(joined, 120)
+    }
+
+    /** A message's first text, whichever shape its content is kept in: an array of blocks or a bare string. */
+    private fun firstBlock(payload: JsonObject): String {
         val content = payload["message"]?.jsonObject?.get("content") ?: return ""
 
         val text = runCatching {
@@ -1284,14 +1297,7 @@ internal object ClaudeHistory {
                 .firstOrNull { it.isNotBlank() }
         }.getOrNull() ?: runCatching { content.jsonPrimitive.contentOrNull }.getOrNull()
 
-        val rawLines = withoutShellText(text.orEmpty()).lineSequence().filter { it.isNotBlank() }.toList()
-        val meaningful = rawLines
-            .map { stripImageTags(it) }
-            .filter { it.isNotEmpty() && !isAttachmentLine(it) }
-
-        val joined = meaningful.ifEmpty { rawLines.takeLast(1) }.joinToString(" ")
-
-        return truncateAtWord(joined, 120)
+        return text.orEmpty()
     }
 
     /**
