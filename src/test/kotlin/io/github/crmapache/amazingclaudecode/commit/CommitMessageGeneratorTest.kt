@@ -25,7 +25,7 @@ class CommitMessageGeneratorTest {
 
     @Test
     fun `a long first line is held to a sentence`() {
-        assertEquals(300, CommitMessageGenerator.explain("e".repeat(1_000)).length)
+        assertEquals("e".repeat(300) + "…", CommitMessageGenerator.explain("e".repeat(1_000)))
     }
 
     @Test

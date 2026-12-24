@@ -10,6 +10,7 @@ import com.intellij.openapi.vcs.changes.Change
 import com.intellij.util.concurrency.AppExecutorUtil
 import io.github.crmapache.amazingclaudecode.claude.ClaudeCli
 import io.github.crmapache.amazingclaudecode.claude.ClaudeExecutable
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import io.github.crmapache.amazingclaudecode.claude.SettingSources
 import io.github.crmapache.amazingclaudecode.claude.accounts.ClaudeAccounts
 import io.github.crmapache.amazingclaudecode.claude.addIfSupported
@@ -46,6 +47,9 @@ internal object CommitMessageGenerator {
      * (see DiffText.BUDGET), so a long wait is not the model working through a big commit.
      */
     private const val TIMEOUT_MS = 45_000
+
+    /** How much of the CLI's own words a notification has room for. */
+    private const val ERROR_LIMIT = 300
 
     sealed interface Outcome {
         class Message(val text: String) : Outcome
@@ -207,6 +211,6 @@ internal object CommitMessageGenerator {
      */
     internal fun explain(failure: String): String = when {
         "timed out" in failure -> "Claude did not answer in time."
-        else -> failure.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(300) ?: "Claude failed."
+        else -> OneOffAnswer.shortError(failure, "Claude failed.", ERROR_LIMIT)
     }
 }

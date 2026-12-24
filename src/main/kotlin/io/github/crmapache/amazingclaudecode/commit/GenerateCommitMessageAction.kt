@@ -108,12 +108,16 @@ internal class GenerateCommitMessageAction : AnAction(), DumbAware {
             guard,
         )
 
+        // The answer changes a document, so it comes back in the modality of the window it was asked from.
+        // ModalityState.any() is for painting only: the platform reports a document changed under it as a
+        // write-unsafe context.
+        val modality = ModalityState.current()
         val run = Run(guard)
         Runs.put(ui, run)
         ui.commitMessageUi.startLoading()
 
         run.job = CommitMessageGenerator.start(project, changes, untracked) { outcome ->
-            ApplicationManager.getApplication().invokeLater({ conclude(project, ui, run, outcome) }, ModalityState.any())
+            ApplicationManager.getApplication().invokeLater({ conclude(project, ui, run, outcome) }, modality)
         }
     }
 
