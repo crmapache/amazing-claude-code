@@ -406,8 +406,7 @@ check('what is typed over a selection leaves no wrapper in the field', await str
 await forgetOutgoing()
 await page.keyboard.press('Enter')
 await sleep(400)
-check('and the message goes out without a stray line break', await lastSent(), 'first
-X')
+check('and the message goes out without a stray line break', await lastSent(), 'first\nX')
 
 // The arrows' own way in front of a chip (see handleChipKey): one press lights the chip up, the next puts
 // the caret before it. After a typed break that caret used to take the next letter to the line above.
@@ -418,6 +417,19 @@ await caretAt(6)
 await page.keyboard.type('X', { delay: 0 })
 await sleep(200)
 check('the arrows pass a chip after a typed break and type in front of it', await shape(), 'first\nX[chip] abc')
+
+// Delete in front of a chip takes the chip out at once: left to the browser, the first press only stepped up
+// to it (see handleChipKey). The caret comes there from the left, so that it stands in the text itself.
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await page.keyboard.press('Home')
+for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowRight')
+await page.keyboard.press('Delete')
+await sleep(200)
+check('one delete removes the chip in front of the caret', await shape(), 'aaa ccc')
 
 // A step by a word over a chip: the browser stood still in front of it and behind it (see stepWordOverChip).
 // The word key is Option on a Mac and Ctrl elsewhere.

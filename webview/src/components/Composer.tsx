@@ -1647,6 +1647,19 @@ export const Composer = ({
       return false
     }
 
+    // Delete right in front of a chip. With the chip's contents out of the field's tree (see renderChipNode)
+    // the browser spends the first press on stepping up to the chip and removes it only on the second - so
+    // it goes out by hand, at once, and by the same route as every other removal.
+    if (event.key === 'Delete') {
+      const ahead = chipBesideCaret(root, 'forward')
+      if (!ahead) return false
+
+      event.preventDefault()
+      placeCaretBeside(ahead, 'before')
+      removeChip(root, ahead)
+      return true
+    }
+
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return false
 
     const chip = chipBesideCaret(root, event.key === 'ArrowLeft' ? 'backward' : 'forward')
