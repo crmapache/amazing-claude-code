@@ -2770,10 +2770,10 @@ export type WebviewMessage =
   /**
    * Which cursor the CSS under the mouse asks for.
    *
-   * Needed because the embedded browser renders offscreen (the platform switches that on itself,
-   * ignoring the request for a window): the page lives in a separate process, and its cursor does not
-   * reach the IDE's window - there is always an arrow there, however much cursor is set in the styles.
-   * So the shell sets the cursor and the page only says which one.
+   * Needed because the embedded browser renders offscreen (the platform's own choice - see
+   * WebviewHost.createBrowser): the page's cursor does not reach the IDE's window - there is always an
+   * arrow there, however much cursor is set in the styles. So the shell sets the cursor and the page only
+   * says which one.
    */
   | { type: 'cursor'; cursor: string }
   /** A link (a PR number, for instance) - we open it in the system browser rather than in JCEF. */
