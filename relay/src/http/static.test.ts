@@ -71,13 +71,14 @@ describe('what the relay lets a client keep', () => {
  */
 describe('what the relay refuses to read', () => {
   it('does not follow a link out of the folder it serves', () => {
-    const secret = join(root, '..', `acc-secret-${process.pid}`)
-    writeFileSync(secret, 'not for the internet')
-    symlinkSync(secret, join(root, 'escape.txt'))
+    const outside = mkdtempSync(join(tmpdir(), 'acc-secret-'))
+    writeFileSync(join(outside, 'secret.txt'), 'not for the internet')
+    // A link to the folder, not to the file: Windows lets anybody make a junction, and a file's link only an admin.
+    symlinkSync(outside, join(root, 'escape'), 'junction')
 
     // Not a 404: an address that is not a file belongs to the client's own routing, so what comes
     // back is the shell. What matters is that it is the shell and not the file the link pointed at.
-    expect(answer('/escape.txt')).toMatchObject({ status: 200, cache: 'no-store', type: 'text/html; charset=utf-8' })
+    expect(answer('/escape/secret.txt')).toMatchObject({ status: 200, cache: 'no-store', type: 'text/html; charset=utf-8' })
   })
 
   it('does not serve what a build left behind by accident', () => {
