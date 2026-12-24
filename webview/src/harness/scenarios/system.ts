@@ -1081,6 +1081,8 @@ export const scenariosSystem: Scenario[] = [
    */
   scenario('long-conversation', 'A long conversation with its timeline', 'system', [
     checkpoint('Forty messages of forty-six are loaded', [
+      // Off by default, and this scenario is about it.
+      shell({ type: 'timeline', on: true }),
       ...replayed(longConversation(40)),
       shell({ type: 'replayFinished', sessionId: SESSION, cursor: 'long-1', promptsAbove: 6 }),
     ]),

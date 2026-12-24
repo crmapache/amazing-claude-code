@@ -780,9 +780,9 @@ internal class ClaudePanel(
                 ClaudePanels.everyPanel { it.spellcheckChanged() }
             }
 
-            // Whether the feed has its timeline. Machine-wide like the switches above.
+            // Whether the feed has its timeline. Machine-wide like the switches above, and off unless asked for.
             "setTimeline" -> {
-                ClaudePreferences.timeline = payload["on"]?.jsonPrimitive?.booleanOrNull != false
+                ClaudePreferences.timeline = payload["on"]?.jsonPrimitive?.booleanOrNull == true
                 ClaudePanels.everyPanel { it.timelineChanged() }
             }
 

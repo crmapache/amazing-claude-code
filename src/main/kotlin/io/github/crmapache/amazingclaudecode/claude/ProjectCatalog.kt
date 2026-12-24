@@ -358,7 +358,7 @@ internal class ProjectCatalog(
                 // Whether the text fields check spelling. Unconditional, and "on" by default like the
                 // two above (see ClaudePreferences.spellcheck).
                 put("spellcheck", preferences.spellcheck)
-                // Whether the feed has its timeline - "on" by default as well (see
+                // Whether the feed has its timeline - "off" by default, unlike the ones above (see
                 // ClaudePreferences.timeline).
                 put("timeline", preferences.timeline)
             }

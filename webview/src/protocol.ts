@@ -1068,7 +1068,7 @@ type ShellMessageBody =
         spellcheck?: boolean
         /**
          * Whether the feed has its timeline, a dot per message of the person. Unset - a plugin older than the
-         * setting - reads as on (see ClaudePreferences.timeline).
+         * setting - reads as off, which is the default (see ClaudePreferences.timeline).
          */
         timeline?: boolean
       }

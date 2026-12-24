@@ -850,8 +850,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * says otherwise: it is what the browser does by itself, and the harness has no IDE to say it.
    */
   const [spellcheck, setSpellcheckState] = useState(true)
-  /** Whether the feed has its timeline (see ConversationTimeline.tsx). On until the IDE says otherwise. */
-  const [timeline, setTimelineState] = useState(true)
+  /** Whether the feed has its timeline (see ConversationTimeline.tsx). Off until the IDE says otherwise. */
+  const [timeline, setTimelineState] = useState(false)
   /**
    * What the editor beside the panel shows right now - the file in front of the person and the lines
    * selected in it. Null with no text editor open, and always in the harness until a scenario says otherwise.
@@ -2492,7 +2492,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               setRestoreTabsState(message.preferences.restoreTabs !== false)
               setShareEditorState(message.preferences.shareEditor !== false)
               setSpellcheckState(message.preferences.spellcheck !== false)
-              setTimelineState(message.preferences.timeline !== false)
+              setTimelineState(message.preferences.timeline === true)
             }
             if (message.improve) setImproveInstructions(message.improve)
             feed({

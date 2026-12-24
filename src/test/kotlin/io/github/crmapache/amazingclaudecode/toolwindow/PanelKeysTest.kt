@@ -65,6 +65,26 @@ class PanelKeysTest {
         }
     }
 
+    /**
+     * Option+Up and Option+Down move the caret by a paragraph in a Mac's text fields. The IDE takes a bound key
+     * before the page sees it, so bound there they would be dead in the input field - and nothing would say so.
+     */
+    @Test
+    fun `the walk over messages leaves a Mac's caret keys to the input field`() {
+        val keys = mapOf(PanelKeys.Command.PREVIOUS_PROMPT to "alt UP", PanelKeys.Command.NEXT_PROMPT to "alt DOWN")
+
+        for ((command, stroke) in keys) {
+            val declaration = pluginXml.substringAfter("""id="${command.actionId}"""").substringBefore("</action>")
+            assertTrue("""first-keystroke="$stroke" keymap="${'$'}default"/>""" in declaration, "${command.actionId} has no key")
+            for (keymap in listOf("Mac OS X", "Mac OS X 10.5+")) {
+                assertTrue(
+                    """first-keystroke="$stroke" keymap="$keymap" remove="true"/>""" in declaration,
+                    "${command.actionId} takes $stroke from the input field in $keymap",
+                )
+            }
+        }
+    }
+
     @Test
     fun `the page knows every command by the same name`() {
         val protocol = File("webview/src/protocol.ts")
