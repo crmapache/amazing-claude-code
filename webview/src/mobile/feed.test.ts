@@ -793,6 +793,22 @@ describe('the phone building a conversation', () => {
       expect(feed.state.items.some((item) => item.kind === 'checkpoint')).toBe(false)
     })
 
+    /** The terminal's turns go under the feed: they carry no cursor, and that is not "the beginning is here". */
+    it('leaves the boundary where it was when turns from the terminal are added', () => {
+      const feed = apply([
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0 }),
+        replayed('page top', 'u50'),
+        message({ type: 'replayFinished', sessionId: 'main', cursor: 'u50' }),
+        replayed('done in the terminal', 'u60'),
+        message({ type: 'replayFinished', sessionId: 'main', tail: true }),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 9 }),
+      ])
+
+      expect(feed.state.reachedStart).toBe(false)
+      expect(feed.state.oldestEventUuid).toEqual('u50')
+      expect(feed.state.items[0]?.kind).toEqual('checkpoint')
+    })
+
     /**
      * A restore cut short holds the end of the replay: the top of the page it was cut from lies above a gap,
      * and anchored there the next page would skip what is between. The phone keeps its own boundary.

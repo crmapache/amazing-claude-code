@@ -63,6 +63,7 @@ parallel-tabs. Снимки проекта при совпавших начал�
 - `openRewind`, `confirmRewind`, `rewindOutcome`, `rewindInFork`, `rewinding`, `case 'rewindPreview'`/`'rewound'`, `uuid` в `submit` - rewind
 - `startingModel`, `setCustomModels`, `stuckPick`, `onBorn` - models; `pickFastMode`, `fastShown`/`fastOffered`, `FAST_MODE` в меню - models (быстрый режим)
 - `jumping` (общий `Jump`), `resetSearch`, эффект над `sessions` - search; `findPin`, `pinsSent`, `case 'pins'` - pins
+- `timeline`, `setTimeline`, `case 'timeline'`, `feedNavigation`, `dropJump`, `loadingEarlier` - timeline
 - `watchedRuns`, `scenariosView`, `scenariosShown`, `runRecords`, `case 'scenarioLog'` - scenarios
 - `runLocal`, `designAsked` - accounts
 - `settingSources`, `settingSourcesFacts`, `openSettingSources` - setting-sources
@@ -109,6 +110,7 @@ parallel-tabs. Снимки проекта при совпавших начал�
 - `theme`, `setTheme`, `setTextSize`, размеры и шрифт в `typography`, `setFontFamily`, `fontFamilies` - appearance
 - `claudeConfig`, `askClaudeConfig`, `setClaudeConfig`, `ClaudeConfigSetting` - claude-config
 - `activeTab`, `drafts`, `restoreTabs`, `saveDraft`, `tabShown`, `setRestoreTabs` - restore-tabs; `pins`, `savePins` - pins
+- `timeline`, `setTimeline`, `promptsAbove` и `tail` у `replayFinished` - timeline
 - `ClosedTab`, `closedTabs`, `tabReopened`, `reopenTab`, `panelTabClosed`, `TabPlace` (одно описание, `tabs.ts` его переэкспортирует), `held` у `queue` - reopen-tabs
 - `takeQueued`, `queuedTaken`, `before` у `queuePrompt` - queue-edit
 - `PromptSuggestionEvent` (`prompt_suggestion`) - prompt-suggestions
@@ -124,6 +126,7 @@ parallel-tabs. Снимки проекта при совпавших начал�
 
 **`webview/src/feed/build.ts`** (редьюсер ленты):
 - `case 'sessionInfo'` (строка `/status`) - session-info; её `command`/`account`/`onDefault` - terminal-handoff
+- `countedAbove`, `lessAbove`, `promptsBefore`, `replayBoundary` - timeline
 - `case 'terminal'`, `case 'terminalRefused'` - terminal-handoff
 - `TodoWrite`/`TaskCreate`/`TaskUpdate`, `tasksCarried`, `pendingTasks` - task-list
 - `stintElapsed`, `stintOver`, `workGoesOn`, `pendingAgents`, подпись под ответом в `case 'result'` - turn-lifecycle
@@ -156,12 +159,13 @@ parallel-tabs. Снимки проекта при совпавших начал�
   `MetaItem.stats` («Stopped by you» не переводится) - i18n; `movedAccount` - accounts
 - `CompactItem.startedAt`, `stintStartedAt`, `pausedMs` - turn-lifecycle; `TodoItem.replayed` - history
 - `AskItem.historic`/`answered`/`reopened`, `PlanItem.historic` - permissions
-- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins`, `savedPins`, `pinsKnown` - pins
+- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins`, `savedPins`, `pinsKnown` - pins;
+  `promptsAbove` - timeline
 - `earlierPages`, `oldestEventUuid`, `reachedStart` - history; `ownSwapDue`, `stuckPick` - models
 - `ChangesItem`, `FileChange`, `PanelState.turnChanges` - changed-files
 
-**`webview/src/components/Feed.tsx`**: `carryOn`/`onCancelCarryOn` (строка плана) - accounts; `holdPressed` - paste; `case 'changes'`, `closedChanges`, `projectRoot` - changed-files; `pinsHeight` - pins; поправка прокрутки на
-`earlierPages` - history; `paint`, `PAINT_INTERVAL_MS`, `goToRow`, фокус находки - search;
+**`webview/src/components/Feed.tsx`**: `carryOn`/`onCancelCarryOn` (строка плана) - accounts; `holdPressed` - paste; `case 'changes'`, `closedChanges`, `projectRoot` - changed-files; `pinsHeight` - pins; `parked`, `shiftTo`, `letGo`,
+`bringPrompt`, `FeedNavigation` - timeline; поправка прокрутки на `earlierPages` - history; `paint`, `PAINT_INTERVAL_MS`, `goToRow`, фокус находки - search;
 `onCopy` - clipboard и markdown (формулы уносятся исходником).
 
 **`webview/src/components/Composer.tsx`**: `keyQueues` - queue-edit; чип `editor` и шаг `editorName` в
@@ -173,9 +177,9 @@ parallel-tabs. Снимки проекта при совпавших начал�
 
 **`webview/src/components/feed.module.css`**: `.userActions`, `.moreOpen` - message-reuse; `.taskLog` - subagents;
 `.toolHead` и его распорка `::before` - tool-cards; `.pins`, `.pinOn`, `.textWithMenu`, `.textPinned` - pins;
-`.chipPasteCopy` - paste; `.rowLit` - search; `.changes`, `.change*` - changed-files.
+`.chipPasteCopy` - paste; `.rowLit` - search; `.changes`, `.change*` - changed-files; `.withTimeline` - timeline.
 
-**Слои (z-index)**: лестница записана в `holiday.module.css`. Полка пинов 19, кнопка «вниз» 20, вуаль 21,
+**Слои (z-index)**: лестница записана в `holiday.module.css`. Таймлайн 18, полка пинов 19, кнопка «вниз» 20, вуаль 21,
 капсула поиска 22 - pins и search; чипы MODEL/EFFORT/MODE 41, окно поиска 44/45 - search; подтверждение
 46/47 - accounts.
 

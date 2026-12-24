@@ -142,5 +142,34 @@
                 class="io.github.crmapache.amazingclaudecode.toolwindow.ContinueInTerminalAction"
                 text="Amazing Claude Code GUI: Continue in Terminal"
                 description="Carry the conversation the Claude panel shows on in the IDE terminal, and come back to the chat after"/>
+        <!-- The walk over one's own messages in the conversation on screen (see ConversationTimeline.tsx). In the
+             editor Alt+Up and Alt+Down go from method to method, and here from message to message. Not on a Mac:
+             there Option+Up and Option+Down move the caret by a paragraph in every text field, and the IDE has a
+             key before the page does - bound here, they would never reach the input field. The other two have no
+             key anywhere: they are rarer, and whoever wants one binds it. -->
+        <action id="AmazingClaudeCode.PreviousPrompt"
+                class="io.github.crmapache.amazingclaudecode.toolwindow.PreviousPromptAction"
+                text="Amazing Claude Code GUI: Your Previous Message"
+                description="Go to the message you sent before the one being read in the Claude panel">
+            <keyboard-shortcut first-keystroke="alt UP" keymap="$default"/>
+            <keyboard-shortcut first-keystroke="alt UP" keymap="Mac OS X" remove="true"/>
+            <keyboard-shortcut first-keystroke="alt UP" keymap="Mac OS X 10.5+" remove="true"/>
+        </action>
+        <action id="AmazingClaudeCode.NextPrompt"
+                class="io.github.crmapache.amazingclaudecode.toolwindow.NextPromptAction"
+                text="Amazing Claude Code GUI: Your Next Message"
+                description="Go to the message you sent after the one being read in the Claude panel">
+            <keyboard-shortcut first-keystroke="alt DOWN" keymap="$default"/>
+            <keyboard-shortcut first-keystroke="alt DOWN" keymap="Mac OS X" remove="true"/>
+            <keyboard-shortcut first-keystroke="alt DOWN" keymap="Mac OS X 10.5+" remove="true"/>
+        </action>
+        <action id="AmazingClaudeCode.FirstPrompt"
+                class="io.github.crmapache.amazingclaudecode.toolwindow.FirstPromptAction"
+                text="Amazing Claude Code GUI: Your First Loaded Message"
+                description="Go to the first of your messages the Claude panel has loaded"/>
+        <action id="AmazingClaudeCode.ToBottom"
+                class="io.github.crmapache.amazingclaudecode.toolwindow.ToBottomAction"
+                text="Amazing Claude Code GUI: Bottom of the Conversation"
+                description="Go to the end of the conversation the Claude panel shows"/>
     </actions>
 </idea-plugin>
