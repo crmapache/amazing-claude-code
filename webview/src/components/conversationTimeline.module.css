@@ -1,0 +1,255 @@
+/*
+ * The conversation's timeline, in the gutter to the left of the feed (see ConversationTimeline).
+ *
+ * As wide as the feed, so that the summary can measure the room it has, and deaf to the pointer everywhere but
+ * its own rows: the feed under it is read, selected and scrolled as if nothing lay over it.
+ *
+ * Under the pinned strip (19 on the feed's ladder, see .pins in feed.module.css): the summary may cover the
+ * conversation, never the pins.
+ */
+.timeline {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+
+/* Clipped, because the dots slide through it: one leaving has to go at the edge, not over the chevron's row. */
+.rail {
+  position: absolute;
+  left: 0;
+  width: var(--acc-timeline-gutter);
+  overflow: hidden;
+}
+
+.axis {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 0.5px);
+  width: 1px;
+  background: var(--acc-line-strong);
+}
+
+.dots {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* A transition rather than an animation: interrupted, it carries on from wherever the dots are. */
+.sliding {
+  transition: transform 180ms ease-out;
+}
+
+.dotRow {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--row);
+  pointer-events: auto;
+}
+
+/*
+ * One element from the smallest dot to the numbered marker, so that one grows into the other. The width is a
+ * minimum: a number of four digits makes a pill of the circle rather than spilling out of it.
+ */
+.dot {
+  --dot: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dot);
+  height: var(--dot);
+  border: 0 solid var(--acc-warn);
+  border-radius: 999px;
+  background: var(--acc-fg-ghost);
+  box-shadow: 0 0 0 0 transparent;
+  transition:
+    min-width 180ms ease-out,
+    height 180ms ease-out,
+    padding 180ms ease-out,
+    background-color 180ms ease-out,
+    box-shadow 80ms linear;
+}
+
+.dotPinned {
+  --dot: 7px;
+  background: var(--acc-warn);
+}
+
+.dotHot {
+  --dot: 9px;
+  box-shadow: 0 0 0 4px var(--acc-line);
+}
+
+.dotActive {
+  --dot: 9px;
+  background: var(--acc-accent);
+}
+
+.dotNumbered {
+  --dot: 22px;
+  padding: 0 5px;
+}
+
+.dotActive.dotPinned {
+  border-width: 2px;
+}
+
+/* The gold border is drawn inside the box, so the number gives up as much of its air. */
+.dotNumbered.dotPinned {
+  padding: 0 3px;
+}
+
+.dotActive.dotHot {
+  box-shadow: 0 0 0 4px var(--acc-accent-20);
+}
+
+.number {
+  font: 600 11px/1 var(--acc-mono);
+  color: var(--acc-on-accent);
+  animation: acc-number-in 180ms ease-out;
+}
+
+@keyframes acc-number-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.chevron {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--acc-timeline-gutter);
+  height: var(--row);
+  color: var(--acc-fg-faint);
+  pointer-events: auto;
+}
+
+.chevronHot {
+  color: var(--acc-fg);
+}
+
+/* Only a wait long enough to be noticed: most pages are here before the delay is over. */
+.chevronWaiting {
+  animation: acc-chevron-wait 1.2s ease-in-out 300ms infinite;
+}
+
+@keyframes acc-chevron-wait {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/*
+ * The summary: a line per dot, each at its dot's height. No border and no padding of its own above or below - either
+ * would push the lines off the dots - so the outline is a shadow.
+ */
+.summary {
+  position: absolute;
+  left: var(--acc-timeline-gutter);
+  --room: min(350px, calc(100% - var(--acc-timeline-gutter) - var(--acc-feed-gutter, 16px)));
+  width: max-content;
+  min-width: min(var(--widest, 140px), var(--room));
+  max-width: var(--room);
+  overflow: hidden;
+  border-radius: var(--acc-r-lg);
+  background: var(--acc-bg-panel);
+  box-shadow:
+    0 0 0 1px var(--acc-line-strong),
+    var(--acc-shadow-popover);
+  pointer-events: auto;
+}
+
+/* Clipped like the rail: a line leaving goes under the chevron's one, not over it. */
+.lines {
+  overflow: hidden;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: var(--row);
+  padding: 0 10px;
+  color: var(--acc-fg-dim);
+  text-align: left;
+  transition: background-color 80ms linear;
+}
+
+.lineActive {
+  color: var(--acc-fg);
+  background: var(--acc-accent-soft);
+}
+
+.lineHot {
+  color: var(--acc-fg);
+  background: var(--acc-bg-menu-hover);
+}
+
+.lineActive.lineHot {
+  background: var(--acc-accent-20);
+}
+
+.lineStep {
+  color: var(--acc-fg-faint);
+}
+
+.lineStep.lineHot {
+  color: var(--acc-fg);
+}
+
+.place {
+  flex: none;
+  font: 600 11px/1 var(--acc-mono);
+  color: var(--acc-accent);
+}
+
+.excerpt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip,
+.stepIcon,
+.more,
+.pin {
+  flex: none;
+}
+
+.more {
+  font: 500 11px/1 var(--acc-mono);
+}
+
+.clip,
+.more {
+  color: var(--acc-fg-faint);
+}
+
+.pin {
+  color: var(--acc-warn);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sliding,
+  .dot {
+    transition: none;
+  }
+
+  .number,
+  .chevronWaiting {
+    animation: none;
+  }
+}

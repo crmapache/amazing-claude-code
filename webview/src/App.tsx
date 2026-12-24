@@ -50,7 +50,7 @@ import { pasteCollapseSummary } from './pasteCollapse'
 import { Confirm } from './components/Confirm'
 import type { RevertChanges } from './components/items/ChangesRow'
 import { RewindDialog } from './components/RewindDialog'
-import { Feed } from './components/Feed'
+import { Feed, type FeedNavigation } from './components/Feed'
 import type { FeedMemory, FeedPlace } from './feed/place'
 import { Feedback, FeedbackLog } from './components/Feedback'
 import { Header, type PanelTab, type Session, type SessionState } from './components/Header'
@@ -127,7 +127,7 @@ import composer from './components/composer.module.css'
 import s from './components/shell.module.css'
 import { askReply, EMPTY_ASK_DRAFT, type AskDraft } from './feed/askDraft'
 import { bashCommand, shellText, type ShellRun } from './feed/bash'
-import { contextOf, initialPanelState, reducePanel, type PanelAction, type PanelState } from './feed/build'
+import { contextOf, initialPanelState, promptsBefore, reducePanel, replayBoundary, type PanelAction, type PanelState } from './feed/build'
 import { initialPanels, reducePanels, type Panels, type PanelsAction, type TimedAction } from './feed/panels'
 import { deferFollowUpForCompact } from './feed/compact'
 import { editDeclines } from './feed/suggestion'
@@ -850,6 +850,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * says otherwise: it is what the browser does by itself, and the harness has no IDE to say it.
    */
   const [spellcheck, setSpellcheckState] = useState(true)
+  /** Whether the feed has its timeline (see ConversationTimeline.tsx). Off until the IDE says otherwise. */
+  const [timeline, setTimelineState] = useState(false)
   /**
    * What the editor beside the panel shows right now - the file in front of the person and the lines
    * selected in it. Null with no text editor open, and always in the harness until a scenario says otherwise.
@@ -1366,6 +1368,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
   const [knownCommands, setKnownCommands] = useState<string[]>([])
 
   const feedRef = useRef<HTMLElement | null>(null)
+  /** The keys that walk the conversation, answered by the feed on screen - see pressPanelKey. */
+  const feedNavigation = useRef<FeedNavigation | null>(null)
   const [selection, clearSelection] = useSelection(feedRef)
   const cards = useCardState()
 
@@ -2488,6 +2492,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               setRestoreTabsState(message.preferences.restoreTabs !== false)
               setShareEditorState(message.preferences.shareEditor !== false)
               setSpellcheckState(message.preferences.spellcheck !== false)
+              setTimelineState(message.preferences.timeline === true)
             }
             if (message.improve) setImproveInstructions(message.improve)
             feed({
@@ -2700,6 +2705,11 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
           // Whether the text fields check spelling - flipped here or in another window.
           case 'spellcheck':
             setSpellcheckState(message.on)
+            break
+
+          // Whether the feed has its timeline - flipped here or in another window.
+          case 'timeline':
+            setTimelineState(message.on)
             break
 
           // The usage statistics' question, answered here or in any other IDE on the machine.
@@ -3053,9 +3063,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
 
           /**
            * A tab is opened with the end of a past conversation, and the cursor is the seam: the rest of it
-           * is asked for by pressing the mark above the feed (see loadEarlier). Null rather than nothing
-           * when the cursor is absent - that is the answer "the beginning is on screen", which is not the
-           * same as saying nothing about the boundary at all (see withEarlier in build.ts).
+           * is asked for by pressing the mark above the feed (see loadEarlier). An absent cursor is an answer
+           * too - "the beginning is on screen" - except after the terminal's tail (see replayBoundary).
            */
           case 'replayFinished': {
             // A jump into a conversation being opened waits for this: pages above the replay are asked
@@ -3068,7 +3077,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
 
             feed({
               session: message.sessionId,
-              action: { kind: 'replayFinished', cursor: message.cursor ?? null },
+              action: { kind: 'replayFinished', cursor: replayBoundary(message), promptsAbove: message.promptsAbove },
             })
             break
           }
@@ -4073,6 +4082,12 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
     setSpellcheckState(on)
   }, [])
 
+  /** Whether the feed has its timeline - applied here at once, and every window is told. */
+  const setTimeline = useCallback((on: boolean) => {
+    send({ type: 'setTimeline', on })
+    setTimelineState(on)
+  }, [])
+
   /**
    * The spell check, for every text field of the panel at once: the attribute on the document's root is
    * inherited by each field that does not say otherwise, and the ones that do say "false" are the fields for
@@ -4781,7 +4796,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * and this is how the rest of it arrives, a page at a time. The same hook serves the phone: what a
    * press is worth and when it is over is one behaviour, not two (see useEarlierPages).
    */
-  const { loadEarlier } = useEarlierPages(panel, active, (before) =>
+  const { loadEarlier, loading: loadingEarlier } = useEarlierPages(panel, active, (before) =>
     send({ type: 'historyPage', sessionId: active, before }),
   )
 
@@ -4967,6 +4982,16 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
     },
     [capsule, showHit],
   )
+
+  /** The person has gone elsewhere on the timeline: a jump still fetching its pages must not take them back later. */
+  const dropJump = useCallback(() => {
+    const pending = jumping.current
+    if (!pending) return
+    jumping.current = null
+    setCapsule((current) =>
+      current && current.session === pending.session && current.note === 'loading' ? { ...current, note: 'none' } : current,
+    )
+  }, [])
 
   /**
    * The search over and done with: the window shut, the capsule gone, both fields emptied and the answers
@@ -6669,6 +6694,20 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
         setQueueToken((current) => current + 1)
         return
 
+      // Nothing on a tab with no conversation in it, or over an agent's log: there is no feed to answer.
+      case 'previousPrompt':
+      case 'nextPrompt':
+        feedNavigation.current?.step(command === 'nextPrompt' ? 1 : -1)
+        return
+
+      case 'firstPrompt':
+        feedNavigation.current?.first()
+        return
+
+      case 'toBottom':
+        feedNavigation.current?.bottom()
+        return
+
       // The tab on screen, when it holds a conversation that exists - the tab's menu offers it on the same terms.
       case 'terminal':
         if (sessions.some((session) => session.id === active) && panels[active]?.sessionId) continueInTerminal(active)
@@ -7247,6 +7286,11 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               savedPins={panel.savedPins}
               onFindPin={findPin}
               onPin={togglePinned}
+              timeline={timeline}
+              navigation={feedNavigation}
+              loadingEarlier={loadingEarlier}
+              onNavigate={dropJump}
+              promptsBefore={promptsBefore(panel)}
               carryOn={panel.carryOn}
             />
             </SaidImagesContext.Provider>
@@ -7709,6 +7753,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               openScreen('font')
             }}
             onTheme={setTheme}
+            timeline={timeline}
+            onTimeline={setTimeline}
           />
         ) : null}
 

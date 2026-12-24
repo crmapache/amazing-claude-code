@@ -25,6 +25,7 @@ internal object ClaudePreferences {
         val restoreTabs: Boolean,
         val shareEditor: Boolean,
         val spellcheck: Boolean,
+        val timeline: Boolean,
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -41,6 +42,7 @@ internal object ClaudePreferences {
         restoreTabs = restoreTabs,
         shareEditor = shareEditor,
         spellcheck = spellcheck,
+        timeline = timeline,
     )
 
     var model: String
@@ -242,6 +244,18 @@ internal object ClaudePreferences {
     var spellcheck: Boolean
         get() = read(SPELLCHECK_KEY) != SPELLCHECK_OFF
         set(value) = write(SPELLCHECK_KEY, if (value) "" else SPELLCHECK_OFF)
+
+    /**
+     * Whether the feed has its timeline - a dot per message of the person, down the left (see
+     * ConversationTimeline.tsx).
+     *
+     * Off until switched on, unlike the switches above, so "on" is the word that is written: the strip takes its
+     * room from every card, and the panel is often a narrow one. Machine-wide: it is about how one finds a way
+     * back through a long conversation, not about any one repository.
+     */
+    var timeline: Boolean
+        get() = read(TIMELINE_KEY) == TIMELINE_ON
+        set(value) = write(TIMELINE_KEY, if (value) TIMELINE_ON else "")
 
     /**
      * The models somebody named by hand, because Claude Code does not name them (see CustomModels.tsx).
@@ -490,6 +504,8 @@ internal object ClaudePreferences {
     private const val SHARE_EDITOR_OFF = "off"
     private const val SPELLCHECK_KEY = "acc.spellcheck"
     private const val SPELLCHECK_OFF = "off"
+    private const val TIMELINE_KEY = "acc.timeline"
+    private const val TIMELINE_ON = "on"
     private const val CUSTOM_MODELS_KEY = "acc.models.custom"
     private const val EXECUTABLE_KEY = "acc.executable"
     private const val MUTED_SOUNDS_KEY = "acc.sounds.muted"
