@@ -320,7 +320,7 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 onTabClosed = ::answerTabClosed,
             )
 
-            "askDismiss" -> hub.permissions.dismissAsk(field("id"))
+            "askDismiss" -> hub.permissions.dismissAsk(sessionId, field("id"))
 
             "setMode" -> hub.changeMode(sessionId, field("mode"))
 

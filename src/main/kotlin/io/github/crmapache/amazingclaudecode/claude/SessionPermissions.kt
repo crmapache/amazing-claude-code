@@ -317,7 +317,7 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      *
      * The question may be left over from a previous process - then there is nobody to answer, and the
      * answer goes as an ordinary next message: that is how the panel's answer behaved before questions
-     * reached the agent at all.
+     * reached the agent at all. The card is closed on every screen all the same (see [leftoverClosed]).
      */
     fun answerAsk(
         sessionId: String,
@@ -329,13 +329,25 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
         val pending = asks.remove(itemId)?.takeIf { awaited(it) }
 
         if (pending == null) {
-            if (recentlyResolved.containsKey(itemId)) return
+            // Claimed before the message goes rather than after: sending can take seconds (a fork still opening,
+            // a process coming up), and the desk and a phone arrive on threads of their own - the second press
+            // would go to the agent as one more message.
+            if (fallbackText.isBlank() || !claim(itemId)) return
 
             thisLogger().info("No question waiting for an answer: $itemId")
             // Only into a tab that is there (intoOpenTab). A phone away while the tab was answered and closed came back
             // still showing the question; its answer, sent as a message for the missing tab, opened a new one - a
             // conversation that started with "question / answer" and knew nothing of either (see remote-access.md).
-            if (fallbackText.isNotBlank() && !hub.prompt(sessionId, fallbackText, intoOpenTab = true)) onTabClosed(fallbackText)
+            var said = false
+            try {
+                said = hub.prompt(sessionId, fallbackText, intoOpenTab = true)
+            } finally {
+                // Said, it is a decision like any other, and its minute starts here. Not said is not answered:
+                // the same answer may be given again.
+                if (said) remember(itemId) else recentlyResolved.remove(itemId)
+            }
+
+            if (said) leftoverClosed(sessionId, itemId, "answered") else onTabClosed(fallbackText)
             return
         }
 
@@ -358,8 +370,17 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
      * waiting for a choice, and carries on with the turn. Silence would leave it standing on a question
      * that is no longer on screen.
      */
-    fun dismissAsk(itemId: String) {
-        val pending = asks.remove(itemId)?.takeIf { awaited(it) } ?: return
+    fun dismissAsk(sessionId: String, itemId: String) {
+        val pending = asks.remove(itemId)?.takeIf { awaited(it) }
+
+        if (pending == null) {
+            // Nobody waits behind the card, so there is no agent to tell - only the other screens. Not remembered
+            // as decided: the cross writes nothing into the transcript, so a screen built afresh once the journal
+            // is gone (the tab closed and opened again) shows the question again, and an answer given to it there
+            // must not pass for a duplicate.
+            if (!recentlyResolved.containsKey(itemId)) leftoverClosed(sessionId, itemId, "dismissed")
+            return
+        }
 
         remember(itemId)
 
@@ -486,6 +507,21 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
     }
 
     /**
+     * A question no process waits behind has been dealt with - one left over from a process that is gone, or come
+     * back with a conversation out of the history (see revivedAsk in feed/build.ts). The other screens hear of it
+     * as they do of any question, and the journal keeps it for a page that reloads.
+     *
+     * Only in a tab that is there: said into one being closed, it would start a journal for a tab nobody has.
+     */
+    private fun leftoverClosed(sessionId: String, itemId: String, outcome: String) {
+        if (!hub.isOpen(sessionId)) return
+
+        // A dead process's record was dropped on the way here, and the snapshot still counted it.
+        notePending(sessionId)
+        askResolved(sessionId, itemId, outcome)
+    }
+
+    /**
      * Plans and questions never travel as messages of their own - their cards are drawn by the tool
      * call itself. So the one place that knows a conversation is stopped on one is here, and the
      * snapshot has to be told: a list of sessions on a phone shows "waiting for you" out of it.
@@ -502,6 +538,17 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
         val now = System.currentTimeMillis()
         recentlyResolved[id] = now
         recentlyResolved.values.removeIf { now - it > RESOLVED_MEMORY_MS }
+    }
+
+    /**
+     * [remember] for a decision still on its way: false when the same card has just been decided, or is being
+     * decided right now. A claim does not age while its message is going, or a slow send would let the second
+     * press through - so whoever claims either remembers the decision or lets the claim go.
+     */
+    private fun claim(id: String): Boolean {
+        val now = System.currentTimeMillis()
+        recentlyResolved.values.removeIf { now - it > RESOLVED_MEMORY_MS }
+        return recentlyResolved.putIfAbsent(id, IN_FLIGHT) == null
     }
 
     /**
@@ -591,5 +638,8 @@ internal class SessionPermissions(private val hub: ClaudeSessionHub) {
          * pressing at once and a slow network between them, short enough that the map stays small.
          */
         const val RESOLVED_MEMORY_MS = 60_000L
+
+        /** The time of a decision claimed and not made yet (see [claim]): never old enough to be forgotten. */
+        const val IN_FLIGHT = Long.MAX_VALUE
     }
 }

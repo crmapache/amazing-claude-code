@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * A question the agent stops a turn for is remembered until someone answers it - and a great many are
@@ -168,6 +169,122 @@ class SessionPermissionsTest : BasePlatformTestCase() {
 
         assertFalse(hub.tabs.contains("phone-gone-ask"))
         assertEquals(0L, hub.lastSeq("phone-gone-ask"))
+    }
+
+    /**
+     * A tab that takes an answer without a process being raised for it: its turn is said to be running and the
+     * answer is a command, so it waits in the queue (see SessionFanOutTest).
+     */
+    private fun leftoverTab(tab: String): ClaudeSessionHub {
+        val hub = hub()
+        hub.openSession(tab, parentId = null, title = "", quote = "")
+        hub.sendStatus(tab, SessionSnapshot.STATUS_RUNNING)
+        return hub
+    }
+
+    private val queuedAnswer = "/compact"
+
+    private fun answer(hub: ClaudeSessionHub, tab: String, itemId: String, onTabClosed: (String) -> Unit = {}) =
+        hub.permissions.answerAsk(tab, itemId, JsonObject(emptyMap()), fallbackText = queuedAnswer, onTabClosed = onTabClosed)
+
+    /** How many times the journal says a question of [tab] was closed with [outcome] - what a reloaded page is rebuilt from. */
+    private fun closings(hub: ClaudeSessionHub, tab: String, outcome: String): Int =
+        hub.journalTail(tab, 50, 100_000L).count {
+            "\"type\":\"askResolved\"" in it.json && "\"outcome\":\"$outcome\"" in it.json
+        }
+
+    /**
+     * A question come back with a conversation from the history has no record here, and its answer still has to
+     * take it off every screen - and to be said once, however many devices the card was pressed on.
+     */
+    fun testAnAnswerToALeftoverQuestionClosesItEverywhereAndGoesOnce() {
+        val hub = leftoverTab("leftover-answer")
+        val phone = object : SessionClient {
+            override val id = "leftover-answer-phone"
+            val received = CopyOnWriteArrayList<String>()
+            override fun deliver(messages: List<String>) {
+                received += messages
+            }
+            fun count(type: String) = received.count { "\"type\":\"$type\"" in it && "leftover-answer" in it }
+        }
+        hub.register(phone)
+        try {
+            answer(hub, "leftover-answer", "toolu-leftover")
+
+            assertEquals(1, phone.count("askResolved"))
+            assertEquals(1, closings(hub, "leftover-answer", "answered"))
+            val queued = phone.count("queue")
+            assertTrue(queued > 0)
+
+            answer(hub, "leftover-answer", "toolu-leftover")
+
+            assertEquals(queued, phone.count("queue"))
+            assertEquals(1, closings(hub, "leftover-answer", "answered"))
+        } finally {
+            hub.detach(phone.id)
+            hub.closeSession("leftover-answer")
+        }
+    }
+
+    /** An answer that found no tab is handed back rather than remembered as given: the tab may come back. */
+    fun testAnAnswerThatFoundNoTabCanBeGivenAgain() {
+        val hub = hub()
+        val handedBack = mutableListOf<String>()
+
+        answer(hub, "leftover-retry", "toolu-retry") { handedBack += it }
+        assertEquals(listOf(queuedAnswer), handedBack)
+
+        leftoverTab("leftover-retry")
+        try {
+            answer(hub, "leftover-retry", "toolu-retry")
+
+            assertEquals(1, closings(hub, "leftover-retry", "answered"))
+        } finally {
+            hub.closeSession("leftover-retry")
+        }
+    }
+
+    /**
+     * The cross takes such a question off every screen too, and leaves it answerable: nothing is written into the
+     * conversation, so the question may be back once its tab is closed and opened again.
+     */
+    fun testClosingALeftoverQuestionTellsEveryScreenAndItCanStillBeAnswered() {
+        val hub = leftoverTab("leftover-cross")
+        try {
+            hub.permissions.dismissAsk("leftover-cross", "toolu-cross")
+            assertEquals(1, closings(hub, "leftover-cross", "dismissed"))
+
+            answer(hub, "leftover-cross", "toolu-cross")
+            assertEquals(1, closings(hub, "leftover-cross", "answered"))
+        } finally {
+            hub.closeSession("leftover-cross")
+        }
+    }
+
+    fun testClosingALeftoverQuestionOfAClosedTabLeavesNothing() {
+        val hub = hub()
+
+        hub.permissions.dismissAsk("gone-cross", "toolu-gone-cross")
+
+        assertFalse(hub.tabs.contains("gone-cross"))
+        assertEquals(0L, hub.lastSeq("gone-cross"))
+    }
+
+    /** A question whose process died under it: there is no process here at all, so its record is a dead one. */
+    fun testClosingAQuestionOfADeadProcessStopsTheWaiting() {
+        val hub = hub()
+        hub.openSession("leftover-dead", parentId = null, title = "", quote = "")
+        try {
+            hub.permissions.ask("leftover-dead", request("ask-dead", tool = ClaudeLaunch.ASK_TOOL, input = question))
+            assertTrue(hub.snapshotOf("leftover-dead").awaitsYou)
+
+            hub.permissions.dismissAsk("leftover-dead", "ask-dead")
+
+            assertFalse(hub.snapshotOf("leftover-dead").awaitsYou)
+            assertEquals(1, closings(hub, "leftover-dead", "dismissed"))
+        } finally {
+            hub.closeSession("leftover-dead")
+        }
     }
 
     /** And a remark about a plan of such a tab - the same leftover card, the same fallback. */

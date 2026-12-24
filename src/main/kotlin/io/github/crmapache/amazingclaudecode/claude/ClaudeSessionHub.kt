@@ -2179,7 +2179,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * On the strip and not being closed - see [closingTabs]. The mark is read first: a close that ends between the two
      * reads takes the mark away only after the tab is off the strip, so the strip, read second, says so.
      */
-    private fun isOpen(sessionId: String): Boolean = sessionId !in closingTabs && tabs.contains(sessionId)
+    internal fun isOpen(sessionId: String): Boolean = sessionId !in closingTabs && tabs.contains(sessionId)
 
     /**
      * The message into the process itself, with nothing decided about it any more.

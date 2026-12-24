@@ -340,7 +340,7 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
     case 'attentionEnded':
       return state.waitStartedAt === undefined
         ? state
-        : { ...state, pausedMs: state.pausedMs + (now - state.waitStartedAt), waitStartedAt: undefined }
+        : { ...state, pausedMs: state.pausedMs + ongoingWait(state, now), waitStartedAt: undefined }
 
     case 'suggestionDismissed':
       return declineSuggestion(state)
@@ -381,7 +381,10 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
     }
 
     case 'replayFinished':
-      return withEarlier(revivedAsk(applyReplayFinished(finishCompacting(state), now)), action.cursor)
+      // The question is looked for before the replay is closed: closing puts the last turn's list of
+      // changed files at the end of the feed (see closeChanges), and to revivedAsk anything below the
+      // question means the talk moved on.
+      return withEarlier(applyReplayFinished(revivedAsk(finishCompacting(state)), now), action.cursor)
 
     case 'prompt': {
       const message: UserItem = {
@@ -400,12 +403,13 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
       // and the unfinished answer it is printing right now must not be interrupted - clearing the
       // streaming fields would wipe it off the screen mid-sentence.
       if (action.steering) {
-        return { ...withoutSuggestion(state), seq: state.seq + 1, items: [...state.items, message] }
+        const open = closeRevivedAsk(withoutSuggestion(state))
+        return { ...open, seq: state.seq + 1, items: [...open.items, message] }
       }
 
       // A turn that ended without a result to list its files (see closeChanges) has them listed here, at
       // the edge of the next one.
-      const closed = closeChanges(state)
+      const closed = closeChanges(closeRevivedAsk(state))
 
       return {
         ...closed,
@@ -997,6 +1001,26 @@ const revivedAsk = (state: PanelState): PanelState => {
 }
 
 /**
+ * A revived question the talk has gone past is a record again.
+ *
+ * A question of a live turn is closed by the IDE when a message is written over it (see answeredInChat in
+ * SessionPermissions): it holds the request and tells every screen. Of a revived one it holds nothing - the
+ * process that asked is gone - so the card stayed over the field through the whole of the next turn, with
+ * "Waiting for you" under the feed and the turn counted as a pause.
+ *
+ * Closed by the message itself, wherever it comes from: typed here, echoed from another screen, said by the
+ * panel, or read back from a transcript the talk went on in (see addReplayedPrompt). Not by a second end of
+ * a replay: the list of changed files may stand below the question by then, and coming back from a terminal
+ * where nothing was said would close it for no reason.
+ */
+const closeRevivedAsk = (state: PanelState): PanelState => {
+  const revived = (item: FeedItem): boolean => item.kind === 'ask' && item.reopened === true && !item.historic
+  if (!state.items.some(revived)) return state
+
+  return { ...state, items: state.items.map((item) => (revived(item) ? { ...item, historic: true } : item)) }
+}
+
+/**
  * The process died on its own rather than at our request. Any card that was "running" at that moment
  * would otherwise hang there forever - we close them outright and leave an unambiguous note in the feed
  * about what happened.
@@ -1240,9 +1264,18 @@ export const stintElapsed = (state: PanelState, now: number): number => {
 
   // A decision taken this very moment: the effect that carries waitStartedAt into pausedMs has not run
   // yet (it fires after the render), so the pause under way is counted in right here.
-  const ongoingWait = state.waitStartedAt ? now - state.waitStartedAt : 0
-  return Math.max(0, now - from - state.pausedMs - ongoingWait)
+  return Math.max(0, now - from - state.pausedMs - ongoingWait(state, now))
 }
+
+/**
+ * How much of the wait under way falls inside the stint.
+ *
+ * A wait can be older than the work: a card stands over an idle tab, another screen answers it, and the turn
+ * that answer starts comes up here with the card still open. The minutes it had stood there before are
+ * nobody's work, and taken out of the new turn they held its counter at zero.
+ */
+const ongoingWait = (state: PanelState, now: number): number =>
+  state.waitStartedAt === undefined ? 0 : now - Math.max(state.waitStartedAt, state.stintStartedAt ?? 0)
 
 /**
  * A message's content as a list of blocks - however it arrived.
@@ -2562,7 +2595,7 @@ const addReplayedPrompt = (
 
   // A transcript keeps no result of a turn, so a person's next message is where the turn before it ended -
   // and where its list of changed files goes (see closeChanges).
-  return push(closeChanges(state), (id) => ({
+  return push(closeChanges(closeRevivedAsk(state)), (id) => ({
     id,
     kind: 'user',
     time: formatClock(Number.isNaN(said) ? now : said),
@@ -2711,7 +2744,9 @@ const applyToolResults = (
     // with and one the conversation was simply abandoned on (see revivedAsk).
     if (item.kind === 'ask') {
       if (item.answered || !results.some((candidate) => candidate.tool_use_id === item.id)) return item
-      return { ...item, answered: true }
+      // A revived one is closed by it as well: the process that asked may still be alive in a terminal, and an
+      // answer given there arrives as this result alone, with no message to close the card (see closeRevivedAsk).
+      return { ...item, answered: true, ...(item.reopened ? { historic: true } : {}) }
     }
 
     if (item.kind !== 'toolGroup') return item
