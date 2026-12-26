@@ -228,7 +228,7 @@ panel-keys; `answerClosedTabs` (зеркало полосы и закрытые 
   подписка `VFS_CHANGES` (записи самой IDE) - changed-files
 - `replayFork`, `forkOpenings` (ожидание в `deliverPrompt`), `unbornFork`, `bringBackFork`, форк в `restoreTabs` - fork-tabs
 
-**`ClaudeSession.kt`** (подгружает turn-lifecycle): `mute`, `heard` - reopen-tabs; `rename`, `nameAfterPerson`, `namedAs`, `ownTitle` - tab-names; `setEffort`, `effort` - models; `awaitingPermission` -
+**`ClaudeSession.kt`** (подгружает turn-lifecycle): `mute`, `heard` - reopen-tabs; `rename`, `nameAfterPerson`, `namedAs`, `ownTitle`, `requestTitle` - tab-names; `setEffort`, `effort` - models; `awaitingPermission` -
 permissions; окружение в `start` - task-list; `rememberConversation` - аргументы запуска в CLAUDE.md;
 `isBusy` - idle-sleep; `heldElsewhere`, `ownPids` (заслонка в `start`) - terminal-handoff; `forkOrigin` - accounts и fork-tabs; `suggestionsWanted` - prompt-suggestions; `context` в `userMessage` (заметка редактора отдельным блоком) -
 editor-context; `rewind`, `previewRewind`, `cut`, `uuid` в `userMessage` - rewind; `forkLaunch`, `origin`, «родился ли» в `start` - fork-tabs.

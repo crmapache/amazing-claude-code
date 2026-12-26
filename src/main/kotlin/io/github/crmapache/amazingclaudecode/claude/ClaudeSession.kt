@@ -658,9 +658,15 @@ internal class ClaudeSession(
             "generate_session_title",
             onResult = { response ->
                 val title = response["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-                if (title.isNotEmpty() && asked == conversationEpoch) {
-                    lastSentTitle = title
-                    onTitle(title)
+                if (asked == conversationEpoch) {
+                    if (title.isNotEmpty()) {
+                        lastSentTitle = title
+                        onTitle(title)
+                    } else {
+                        // A refusal that comes as a success: said in the log, or a tab left on its guess
+                        // has no trace of why.
+                        thisLogger().info("The conversation was not named: the CLI answered with no title")
+                    }
                 }
             },
             onFailure = { message ->
