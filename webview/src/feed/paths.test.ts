@@ -152,12 +152,16 @@ describe('what is not a file', () => {
 })
 
 describe('where a markdown link leads', () => {
-  it('drops the section and keeps the line', () => {
-    expect(linkRef('docs/plan.md#first-steps')).toEqual({ path: 'docs/plan.md' })
+  it('tells the section and the line from the file', () => {
+    expect(linkRef('docs/plan.md#first-steps')).toEqual({ path: 'docs/plan.md', section: 'first-steps' })
+    expect(linkRef('docs/plan.md#integraci%C3%B3n')).toEqual({ path: 'docs/plan.md', section: 'integración' })
+    expect(linkRef('docs/plan.md#')).toEqual({ path: 'docs/plan.md' })
     expect(linkRef('docs/plan.md#L12')).toEqual({ path: 'docs/plan.md', line: 12 })
-    expect(linkRef('D:\\app\\plan.md#steps')).toEqual({ path: 'D:\\app\\plan.md' })
+    expect(linkRef('D:\\app\\plan.md#steps')).toEqual({ path: 'D:\\app\\plan.md', section: 'steps' })
     // A heading that names a file looks like a file itself.
-    expect(linkRef('docs/plan.md#changes-in-paths.ts')).toEqual({ path: 'docs/plan.md' })
+    expect(linkRef('docs/plan.md#changes-in-paths.ts')).toEqual({ path: 'docs/plan.md', section: 'changes-in-paths.ts' })
+    expect(linkRef('docs/plan.md#changes-in-src/paths.ts')).toEqual({ path: 'docs/plan.md', section: 'changes-in-src/paths.ts' })
+    expect(linkRef('docs/plan.md:12#steps')).toEqual({ path: 'docs/plan.md', line: 12, section: 'steps' })
     expect(linkRef('#changes-in-paths.ts')).toBeNull()
     expect(linkRef('%20#changes-in-paths.ts')).toBeNull()
   })
@@ -165,6 +169,7 @@ describe('where a markdown link leads', () => {
   it('keeps a "#" that belongs to the name', () => {
     expect(linkRef('src/C#/Program.cs')).toEqual({ path: 'src/C#/Program.cs' })
     expect(linkRef('docs/note#1.md')).toEqual({ path: 'docs/note#1.md' })
+    expect(linkRef('docs/note#1.md#steps')).toEqual({ path: 'docs/note#1.md', section: 'steps' })
   })
 
   // The brackets of the link have already said where the path ends: nothing of a sentence is stuck to it.

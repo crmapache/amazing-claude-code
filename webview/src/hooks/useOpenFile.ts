@@ -16,6 +16,8 @@ export interface OpenFileRequest {
    */
   endLine?: number
   endColumn?: number
+  /** The section a markdown link named, when it named no line - the IDE finds the heading (see FileRef.section). */
+  section?: string
   /**
    * A line of text to land on, when the reference named no number - the first line an edit added.
    *

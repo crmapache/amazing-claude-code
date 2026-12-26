@@ -32,6 +32,11 @@ export interface FileRef {
   endLine?: number
   endColumn?: number
   /**
+   * The section a markdown link named - `first-steps` out of `docs/plan.md#first-steps`. Which heading that is
+   * can only be told with the file at hand, so it travels as written and the IDE looks (see OpenInEditor).
+   */
+  section?: string
+  /**
    * This names a folder rather than a file, and a click on it shows the folder instead of opening it.
    *
    * Carried because the hover has to say what the click does, and only this side can say it before the
@@ -188,6 +193,9 @@ const AT_LINE = /:(\d+)(?:-(\d+))?(?::(\d+)(?:-(\d+))?)?$/
 /** The same place the way a web page of the repository spells it: `App.tsx#L120`, `App.tsx#L120-L130`. */
 const HASH_LINE = /#L(\d+)(?:-L?(\d+))?$/
 
+/** A file with a section of it named after: the first `#` that stands right behind an extension, or a line. */
+const SECTION = /^(.*?\.[A-Za-z][A-Za-z0-9]{0,14}(?::[\d:-]+)?)#(.*)$/
+
 /** A drive letter at the front, which is the one place a colon belongs to the path rather than to a line. */
 const DRIVE = /^[A-Za-z]:[\\/]/
 
@@ -297,9 +305,7 @@ const pathRef = (written: string, bare: boolean, known: KnownFiles): FileRef | n
  *
  * A link's destination is written the way an address is, so a letter outside ASCII may come percent-encoded:
  * it is decoded before anything is asked about it, or an encoded network path would walk past the refusal.
- * The section after the `#` is dropped and the file opens at its top: which heading a slug stands for is
- * known only to whoever reads the file. Only when what stands before the `#` is no file is it a letter of
- * the name: `docs/note#1.md`.
+ * What follows the `#` is a section of the file, unless the `#` is a letter of the name: `docs/note#1.md`.
  */
 export const linkRef = (destination: string): FileRef | null => {
   let path = destination
@@ -313,9 +319,9 @@ export const linkRef = (destination: string): FileRef | null => {
   // A place in this very answer rather than a file.
   if (path.startsWith('#')) return null
 
-  const section = path.indexOf('#', Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
-  const file = section < 0 || HASH_LINE.test(path) ? path : path.slice(0, section)
-  return pathRef(file, true, NOTHING_KNOWN) ?? pathRef(path, true, NOTHING_KNOWN)
+  const [, name = path, section] = (!HASH_LINE.test(path) && SECTION.exec(path)) || []
+  const file = pathRef(name, true, NOTHING_KNOWN)
+  return file && section ? { ...file, section } : file
 }
 
 /**
