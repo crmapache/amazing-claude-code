@@ -13,6 +13,7 @@ import io.github.crmapache.amazingclaudecode.editor.UnsavedEdits
 import io.github.crmapache.amazingclaudecode.project.ProjectFacts
 import io.github.crmapache.amazingclaudecode.sound.AlertSounds
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +55,13 @@ internal class ProjectCatalog(
     @Volatile
     var pendingMcpRefreshUntil: Long = 0L
         private set
+
+    /**
+     * The number of the latest ask for the MCP list. The screens show one list for the whole project, so only
+     * the latest ask may fill it: what an earlier one still brings - an answer held up, a timeout, a look
+     * again - is dropped (see [askMcp]).
+     */
+    private val mcpAsks = AtomicInteger()
 
     /**
      * The branch and its pull request as they were last found - see [sayProject], which is the only
@@ -984,11 +992,48 @@ internal class ProjectCatalog(
      * ClaudeSessions.mcpStatus).
      */
     fun refreshMcp(sessionId: String, ifRunning: Boolean = false) {
+        // Nobody to ask here, so whatever is being waited for elsewhere goes on.
+        if (ifRunning && !hub.conversations.isRunning(sessionId)) return
+
+        askMcp(sessionId, ifRunning, ask = mcpAsks.incrementAndGet(), attempt = 0)
+    }
+
+    private fun askMcp(sessionId: String, ifRunning: Boolean, ask: Int, attempt: Int) {
         hub.conversations.mcpStatus(
             sessionId,
-            onResult = { status -> sendMcpServers(status) },
-            onFailure = { error -> sendMcpActionResult(false, error) },
+            onResult = { status ->
+                if (ask == mcpAsks.get()) {
+                    sendMcpServers(status)
+                    if (isMcpConnecting(status)) settleMcp(sessionId, ask, attempt)
+                }
+            },
+            onFailure = { error ->
+                if (ask == mcpAsks.get()) {
+                    // Said only to somebody who asked: the panel's head start and our own later looks are quiet.
+                    if (!ifRunning) sendMcpActionResult(false, error)
+                    // Asked again all the same: while the CLI reconnects a server that does not answer, it
+                    // answers nothing else either - for thirty seconds, longer than we wait.
+                    settleMcp(sessionId, ask, attempt)
+                }
+            },
             ifRunning = ifRunning,
+        )
+    }
+
+    /**
+     * Look again while a server is still connecting. A process that has just come up calls all of them
+     * `pending`, and the CLI says nothing when that changes - asked once, the screen stood on "connecting…"
+     * for good.
+     *
+     * Only a process that is already up is asked: this may not wake a conversation.
+     */
+    private fun settleMcp(sessionId: String, ask: Int, attempt: Int) {
+        val delay = MCP_SETTLE_SECONDS.getOrNull(attempt) ?: return
+
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(
+            { if (ask == mcpAsks.get()) askMcp(sessionId, ifRunning = true, ask, attempt + 1) },
+            delay,
+            TimeUnit.SECONDS,
         )
     }
 
@@ -1395,6 +1440,7 @@ internal class ProjectCatalog(
             tokens.cancel(false)
             branch.cancel(false)
             commandHints.cancel(false)
+            mcpAsks.incrementAndGet()
             hints.shutdown()
         }
     }
@@ -1572,5 +1618,18 @@ internal class ProjectCatalog(
          * so the sign-in is usually done, and by a minute it becomes clear the window was simply closed.
          */
         private val MCP_AUTH_REFRESH_SECONDS = listOf(10L, 25L, 60L)
+
+        /**
+         * How long to wait before each further look at servers still connecting. Measured on 2.1.358: an
+         * ordinary one is up within five seconds, and one that never answers is called failed at thirty - so
+         * the last look, at fifty-three, comes after the CLI has made up its mind.
+         */
+        private val MCP_SETTLE_SECONDS = listOf(1L, 2L, 3L, 5L, 8L, 13L, 21L)
+
+        /** Whether any server in the CLI's answer is still on its way - the only state that changes by itself. */
+        private fun isMcpConnecting(status: JsonObject): Boolean =
+            status.items("mcpServers").orEmpty().any {
+                (it as? JsonObject)?.get("status")?.jsonPrimitive?.contentOrNull == "pending"
+            }
     }
 }

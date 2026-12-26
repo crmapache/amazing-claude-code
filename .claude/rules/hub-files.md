@@ -239,7 +239,7 @@ editor-context; `rewind`, `previewRewind`, `cut`, `uuid` в `userMessage` - rewi
 
 **`ProjectCatalog.kt`**: `deleteConversation`, `renameConversation`, `historyMessage` (с `canDelete`) - history; `sendCalmColors` - calm-colors; `runShellCommand` - editor-sync; `sendCustomModels` -
 models; `pasteCollapse` в `sendInit` - paste; `authenticateMcp`, `sayProject` - remote-access;
-`installedPlugins`, `refreshCommandHints` - slash-hints; список `files` - open-in-editor; страницы нерождённого
+`refreshMcp`, `settleMcp` - idle-sleep; `installedPlugins`, `refreshCommandHints` - slash-hints; список `files` - open-in-editor; страницы нерождённого
 форка в `sendHistoryPage` - fork-tabs; `sendIndicators` и
 `hiddenIndicators` в `sendInit` - indicators.
 

@@ -6,7 +6,7 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 
 /**
- * A stand-in for the CLI as a process of its own, for [AgentPipesTest]. What it reproduces is how the real one
+ * A stand-in for the CLI as a process of its own, launched through [FakeCli]. What it reproduces is how the real one
  * uses its two pipes, and nothing else: run on the JVM the tests run on, so it behaves the same on every system.
  */
 object FakeAgentProcess {
@@ -34,6 +34,18 @@ object FakeAgentProcess {
      * once for anything else (a look at `--help`).
      */
     const val CLI = "cli"
+
+    /**
+     * [CLI] that answers `mcp_status`: the argument after this one says how, a word per question and the last one from
+     * then on - a server's state, [REFUSED] or [LATE].
+     */
+    const val MCP = "mcp"
+
+    /** An answer of [MCP] that is an error rather than a list. */
+    const val REFUSED = "refused"
+
+    /** An answer of [MCP] that keeps everything behind it waiting for two seconds, and is `pending` when it comes. */
+    const val LATE = "late"
 
     /** The subtype of the line [FLOOD], [ECHO] and [LATE_ECHO] answer every line of their input with. */
     const val HEARD = "heard"
@@ -63,6 +75,7 @@ object FakeAgentProcess {
                 Thread.sleep(Long.MAX_VALUE)
             }
             CLI -> if ("--input-format" in args) Thread.sleep(Long.MAX_VALUE)
+            MCP -> if ("--input-format" in args) mcp(out, args[1].split("+"))
         }
     }
 
@@ -81,6 +94,30 @@ object FakeAgentProcess {
             val line = input.readLine() ?: return
             val of = if (line.contains("\"control_request\"")) "control" else "message"
             out.println("""{"type":"system","subtype":"$HEARD","of":"$of"}""")
+            out.flush()
+        }
+    }
+
+    private fun mcp(out: PrintStream, answers: List<String>) {
+        val input = System.`in`.bufferedReader(Charsets.UTF_8)
+        var asked = 0
+        while (true) {
+            val line = input.readLine() ?: return
+            if (!line.contains("\"mcp_status\"")) continue
+
+            val id = line.substringAfter("\"request_id\":\"").substringBefore('"')
+            val answer = answers.getOrElse(asked) { answers.last() }
+            asked += 1
+            if (answer == LATE) Thread.sleep(2_000)
+            val state = if (answer == LATE) "pending" else answer
+            out.println(
+                if (answer == REFUSED) {
+                    """{"type":"control_response","response":{"subtype":"error","request_id":"$id","error":"refused"}}"""
+                } else {
+                    """{"type":"control_response","response":{"subtype":"success","request_id":"$id",""" +
+                        """"response":{"mcpServers":[{"name":"docs","status":"$state"}]}}}"""
+                },
+            )
             out.flush()
         }
     }
