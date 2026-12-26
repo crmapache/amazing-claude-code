@@ -472,6 +472,15 @@ export interface PanelState {
    */
   reachedStart: boolean
   /**
+   * How many of the person's messages stand above the mark over the feed, still on disk - what the ones on
+   * screen are numbered on from (see promptsBefore in build.ts).
+   *
+   * Said once by the end of the replay and counted down by every page that arrives. Means something only under
+   * the mark: a feed without one holds the conversation from its first message. Undefined when nobody counted -
+   * a long fork, a journal that let its head go - and then nothing is numbered until the beginning is loaded.
+   */
+  promptsAbove?: number
+  /**
    * How many answers about earlier pages have arrived. A screen unlocks its own "load more" by this
    * rather than by the feed growing: a page that came back empty - the beginning reached, a boundary that
    * answered nothing - is an answer too, and leaving the control dead after it looks exactly like the
@@ -549,6 +558,8 @@ export type PanelAction =
        * instead (see RemoteFeed.isReplayLine).
        */
       cursor?: string | null
+      /** How many messages of the person stand above the replay - see replayFinished in protocol.ts. */
+      promptsAbove?: number
     }
   /**
    * A page of messages older than what is on screen, read off the transcript on disk (see

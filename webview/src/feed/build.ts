@@ -14,6 +14,7 @@ import { carriesPick, modelFamily, normalizeMode, sameModel } from '../catalog'
 import { parseParagraphs } from './markdown'
 import { initialPanelState, push, type PanelAction, type PanelState } from './panelState'
 import { isPinnable, togglePin } from './pins'
+import { countPrompts } from './timeline'
 import { applyApiRetry, closeRetry, closeRetryFor } from './retry'
 import { declineSuggestion, takeSuggestion, withoutSuggestion } from './suggestion'
 import {
@@ -381,7 +382,10 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
     }
 
     case 'replayFinished':
-      return withEarlier(revivedAsk(applyReplayFinished(finishCompacting(state), now)), action.cursor)
+      return withEarlier(
+        revivedAsk(applyReplayFinished(finishCompacting(countedAbove(state, action)), now)),
+        action.cursor,
+      )
 
     case 'prompt': {
       const message: UserItem = {
@@ -668,6 +672,7 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
         seq: page.seq,
         items: [...page.items, ...answered.items],
         lastPageRows: page.items.filter(drawnInFeed).length,
+        promptsAbove: lessAbove(answered.promptsAbove, page.items),
       }
 
       return withEarlier(merged, action.cursor ?? null)
@@ -731,7 +736,7 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
 
   const rest = state.items.filter((item) => !(item.kind === 'checkpoint' && item.chip === EARLIER_CHIP))
   const mark: FeedItem[] = cursor
-    ? [{ id: 'earlier', kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
+    ? [{ id: EARLIER_ROW, kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
     : []
 
   return {
@@ -742,8 +747,46 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
   }
 }
 
+/**
+ * How many of the person's messages the end of a replay leaves above the feed (see PanelState.promptsAbove). An
+ * end that says nothing about the boundary says nothing about this either.
+ *
+ * A mark already standing over the replay means its first messages are gone from the journal it was handed over
+ * from: they were not counted as standing above it, and every number under the mark would be short of them.
+ */
+const countedAbove = (state: PanelState, end: { cursor?: string | null; promptsAbove?: number }): PanelState =>
+  end.cursor === undefined
+    ? state
+    : { ...state, promptsAbove: beginsMidway(state.items) ? undefined : end.promptsAbove }
+
+/**
+ * The count above the feed once [items] are on this side of it. Never below zero: the IDE counts by the look of
+ * a line and the feed by what it drew of it, and a rare message the two disagree about must not number
+ * anything minus one.
+ */
+const lessAbove = (above: number | undefined, items: FeedItem[]): number | undefined =>
+  above === undefined ? undefined : Math.max(0, above - countPrompts(items))
+
+/**
+ * How many of the person's messages come before the first one in this feed, undefined when nobody knows.
+ *
+ * Without the mark there are none: the conversation began in this tab, was cleared in it, or is loaded to its
+ * beginning.
+ */
+export const promptsBefore = (state: Pick<PanelState, 'items' | 'promptsAbove'>): number | undefined =>
+  beginsMidway(state.items) ? state.promptsAbove : 0
+
+/**
+ * What the end of a replay says about the conversation above it, in [withEarlier]'s three words: the seam,
+ * null for "the beginning is on screen", undefined for nothing at all - a tail from the terminal was added
+ * under the feed, and read as a missing cursor it took away the mark over messages still not loaded.
+ */
+export const replayBoundary = (message: { cursor?: string; tail?: boolean }): string | null | undefined =>
+  message.tail ? undefined : (message.cursor ?? null)
+
 /** The mark over a feed that begins mid-conversation - a button wherever there is something to fetch. */
 const EARLIER_CHIP = 'EARLIER'
+export const EARLIER_ROW = 'earlier'
 
 /**
  * Whether this feed begins partway through its conversation - the mark above it says so.
@@ -1093,6 +1136,9 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
       ? kept
       : [...kept, { id: `rewound-${state.seq}`, kind: 'checkpoint', chip: 'REWIND', target: '', targetKey: 'rewound' }],
     seq: state.seq + 1,
+    // The message lay above everything held here, and how far above is not known: what is left of the
+    // conversation cannot be counted until its beginning is on screen.
+    promptsAbove: at < 0 && all ? undefined : state.promptsAbove,
     pins,
     pinsKnown: state.pinsKnown || pins.length !== state.pins.length,
     streamingText: '',
