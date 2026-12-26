@@ -323,7 +323,8 @@ internal object OpenInEditor {
     fun written(path: String, base: String?, home: String? = homeFor(base)): Written? {
         val trimmed = path.trim()
         if (trimmed.isEmpty()) return null
-        if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) return null
+        // Either separator, mixed as well: Java on Windows reads `/\host\share` as `\\host\share`.
+        if (trimmed.length > 1 && trimmed.take(2).all { it == '/' || it == '\\' }) return null
         if (trimmed.any { it.isISOControl() }) return null
 
         val expanded = expandHome(trimmed, home)

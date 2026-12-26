@@ -155,6 +155,9 @@ class OpenInEditorTest {
     fun `a network path written in the chip is refused, and so is nothing at all`() {
         assertNull(OpenInEditor.written("//host/share/a.png", "/p", "/Users/me"))
         assertNull(OpenInEditor.written("\\\\host\\share\\a.png", "/p", "/Users/me"))
+        // Java on Windows reads the separators mixed as the very same address.
+        assertNull(OpenInEditor.written("/\\host\\share\\a.png", "/p", "/Users/me"))
+        assertNull(OpenInEditor.written("\\/host/share/a.png", "/p", "/Users/me"))
         assertNull(OpenInEditor.written("a\u0000.png", "/p", "/Users/me"))
         assertNull(OpenInEditor.written("   ", "/p", "/Users/me"))
     }

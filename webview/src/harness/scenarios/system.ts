@@ -1127,6 +1127,13 @@ export const scenariosSystem: Scenario[] = [
           '**One caveat.** *The timer lives in the effect*, so a component that unmounts mid-wait ***never***',
           'sets the value. Search for it in _any_ of *.ts and *.tsx; the ceiling is MAX_LIST_DEPTH, and',
           '2 * 3 * 4 stays arithmetic.',
+          '',
+          // Links to files: only the words are on screen, in a link's colour, and the hover names the file.
+          // The last one leads to no file and stays as it was written.
+          'Where it is written down:',
+          '- [Why the timer lives in the effect](docs/guides/use_debounce_integration_log.md#why-the-effect)',
+          '- **[`useDebounce.ts`](webview/src/hooks/useDebounce.ts:12)**, and the call in [the search field](webview/src/components/Search.tsx#L40-L52)',
+          '- [a section of this answer](#one-caveat)',
         ].join('\n'),
       ),
       turnResult(2400),
