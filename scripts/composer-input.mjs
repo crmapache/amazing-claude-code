@@ -173,19 +173,24 @@ await page.evaluate(() => {
 await sleep(300)
 check('a paste lands where the caret stood', await text(), 'hello PASTED world')
 
-/** The field with every chip as [chip]: where an attachment stands rather than what its caption says. */
+/**
+ * The field with every chip as [chip]: where an attachment stands rather than what its caption says. Any
+ * other element the browser put in reads as its text, the way the message is read off the field.
+ */
 const shape = () =>
   page.$eval(FIELD, (node) =>
     Array.from(node.childNodes)
-      .map((child) => (child.nodeType === Node.TEXT_NODE ? child.textContent : '[chip]'))
+      .map((child) => (child.getAttribute?.('contenteditable') === 'false' ? '[chip]' : child.textContent))
       .join(''),
   )
 
+/** The chips' captions in the order they stand - inside each chip's shadow root (see renderChipNode). */
+const captions = () =>
+  page.$$eval(`${FIELD} > [contenteditable="false"]`, (nodes) => nodes.map((node) => node.shadowRoot.textContent))
+
 /** The quotes' numbers in the order they stand in the field. */
-const quoteNumbers = () =>
-  page.$$eval(`${FIELD} [contenteditable="false"]`, (nodes) =>
-    nodes.map((node) => node.textContent.split(':')[0]).filter((label) => label.startsWith('ref')),
-  )
+const quoteNumbers = async () =>
+  (await captions()).map((label) => label.split(':')[0]).filter((label) => label.startsWith('ref'))
 
 /**
  * A quote is taken by marking words in an answer, and that takes the page's one selection away from the
@@ -289,6 +294,233 @@ await sleep(150)
 await page.keyboard.press('Backspace')
 await sleep(300)
 check('backspace removes the chip the arrow reached', await chips(), 0)
+
+/** A file chip at the caret, picked out of the "@" hint the way a person picks it. */
+const fileChip = async () => {
+  await page.keyboard.type('@Comp', { delay: 10 })
+  await sleep(300)
+  await page.keyboard.press('Enter')
+  await sleep(300)
+}
+
+/** A line of its own: the chip after a typed break rather than at the very start of the field. */
+const afterBreak = async () => {
+  await page.keyboard.type('first', { delay: 5 })
+  await page.keyboard.press('Shift+Enter')
+  await fileChip()
+  await page.keyboard.type('abc', { delay: 5 })
+}
+
+/**
+ * The chip first on the field's second line without any break: text in front of it, as long as it takes
+ * for the chip to wrap. Put in straight through the DOM - typing it a letter at a time until the chip
+ * wraps would take longer than everything else here. Returns that text.
+ */
+const afterWrap = async () => {
+  await fileChip()
+  await page.keyboard.type('abc', { delay: 5 })
+  return page.$eval(FIELD, (root) => {
+    const chip = root.querySelector('[contenteditable="false"]')
+    const filler = document.createTextNode('')
+    root.insertBefore(filler, chip)
+    for (let length = 1; length < 400; length++) {
+      filler.textContent = 'word '.repeat(80).slice(0, length)
+      const letter = document.createRange()
+      letter.setStart(filler, 0)
+      letter.setEnd(filler, 1)
+      const box = chip.getBoundingClientRect()
+      if (box.top > letter.getBoundingClientRect().bottom - 2 && box.left - root.getBoundingClientRect().left < 14) {
+        const end = document.createRange()
+        end.selectNodeContents(root)
+        end.collapse(false)
+        window.getSelection().removeAllRanges()
+        window.getSelection().addRange(end)
+        return filler.textContent
+      }
+    }
+    return null
+  })
+}
+
+/**
+ * Home on a line that begins with a chip. Chromium used to put the caret on the chip's caption, where it
+ * vanished and the next keys typed nothing; Shift+Home ended the selection there the same way (see
+ * renderChipNode). Checked by what a typed key does rather than by where the selection says it stands.
+ */
+const homeThenType = async (build, keys) => {
+  await clear()
+  await page.click(FIELD)
+  const before = (await build()) ?? ''
+  await page.keyboard.press(keys)
+  await page.keyboard.type('X', { delay: 0 })
+  await sleep(200)
+  return { before, shape: await shape() }
+}
+
+let typed = await homeThenType(async () => {
+  await fileChip()
+  await page.keyboard.type('abc', { delay: 5 })
+}, 'Home')
+check('home stops in front of a chip that starts the field', typed.shape, 'X[chip] abc')
+
+typed = await homeThenType(async () => {
+  await fileChip()
+  await fileChip()
+  await page.keyboard.type('abc', { delay: 5 })
+}, 'Home')
+check('home stops in front of the first of two chips', typed.shape, 'X[chip] [chip] abc')
+
+typed = await homeThenType(afterBreak, 'Home')
+check('home stops in front of a chip after a typed break', typed.shape, 'first\nX[chip] abc')
+
+typed = await homeThenType(afterWrap, 'Home')
+check('home stops in front of a chip a wrapped line starts with', typed.shape, `${typed.before}X[chip] abc`)
+
+typed = await homeThenType(async () => {
+  await fileChip()
+  await page.keyboard.type('abc', { delay: 5 })
+}, 'Shift+Home')
+check('shift+home takes the chip in with the line', typed.shape, 'X')
+
+typed = await homeThenType(afterBreak, 'Shift+Home')
+check('shift+home after a typed break stops at the break', typed.shape, 'first\nX')
+
+typed = await homeThenType(afterWrap, 'Shift+Home')
+check('shift+home on a wrapped line stops at the wrap', typed.shape, `${typed.before}X`)
+
+/** Elements in the field that are neither a chip nor a line break: what Chromium wrapped typed text in. */
+const strays = () =>
+  page.$eval(`${FIELD} > *`, (nodes) => nodes.filter((node) => node.getAttribute('contenteditable') !== 'false' && node.tagName !== 'BR').length)
+
+/** The text of the last message the panel sent - the field read the way the agent will get it. */
+const lastSent = () =>
+  page.evaluate(() => {
+    const prompt = window.__outgoing.filter((payload) => payload.includes('"prompt"')).at(-1)
+    return prompt ? JSON.parse(prompt).text : null
+  })
+
+// Typing over a selection that begins beside a chip: Chromium carries the chip's look over to the letter in
+// elements of its own, and those read as a line of their own (see unwrapStrays).
+typed = await homeThenType(afterBreak, 'Shift+Home')
+check('what is typed over a selection leaves no wrapper in the field', await strays(), 0)
+await forgetOutgoing()
+await page.keyboard.press('Enter')
+await sleep(400)
+check('and the message goes out without a stray line break', await lastSent(), 'first\nX')
+
+// The arrows' own way in front of a chip (see handleChipKey): one press lights the chip up, the next puts
+// the caret before it. After a typed break that caret used to take the next letter to the line above.
+await clear()
+await page.click(FIELD)
+await afterBreak()
+await caretAt(6)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(200)
+check('the arrows pass a chip after a typed break and type in front of it', await shape(), 'first\nX[chip] abc')
+
+// Delete in front of a chip takes the chip out at once: left to the browser, the first press only stepped up
+// to it (see handleChipKey). The caret comes there from the left, so that it stands in the text itself.
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await page.keyboard.press('Home')
+for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowRight')
+await page.keyboard.press('Delete')
+await sleep(200)
+check('one delete removes the chip in front of the caret', await shape(), 'aaa ccc')
+
+// A step by a word over a chip: the browser stood still in front of it and behind it (see stepWordOverChip).
+// The word key is Option on a Mac and Ctrl elsewhere.
+const WORD = process.platform === 'darwin' ? 'Alt' : 'Control'
+const wordSteps = async (key, count) => {
+  for (let step = 0; step < count; step++) await page.keyboard.press(`${WORD}+${key}`)
+  await sleep(100)
+}
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+// Back over "ccc", then up to the chip's far edge, then over it: three steps.
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip', await shape(), 'aaa X[chip] ccc')
+await wordSteps('ArrowRight', 1)
+await page.keyboard.type('Y', { delay: 0 })
+await sleep(150)
+check('ctrl+right steps over it again', await shape(), 'aaa X[chip]Y ccc')
+
+await clear()
+await page.click(FIELD)
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip that starts the field', await shape(), 'X[chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa', { delay: 5 })
+await page.keyboard.press('Shift+Enter')
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 3)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left steps over a chip a typed break precedes', await shape(), 'aaa\nX[chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await fileChip()
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await wordSteps('ArrowLeft', 7)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+left walks back over two chips in a row', await shape(), 'X[chip] [chip] ccc')
+
+await clear()
+await page.click(FIELD)
+await page.keyboard.type('aaa ', { delay: 5 })
+await fileChip()
+await page.keyboard.type('ccc', { delay: 5 })
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.press(`${WORD}+Shift+ArrowLeft`)
+await page.keyboard.type('X', { delay: 0 })
+await sleep(150)
+check('ctrl+shift+left takes the chip into the selection', await shape(), 'aaa X')
+
+/** A picture pasted at the caret, as a screenshot comes off the clipboard. */
+const pastePicture = () =>
+  page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 8 + Math.floor(Math.random() * 8)
+    canvas.height = 8
+    canvas.getContext('2d').fillRect(0, 0, 8, 8)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([blob], 'shot.png', { type: 'image/png' }))
+    document
+      .querySelector('[contenteditable="true"]')
+      .dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+  })
+
+await clear()
+await page.click(FIELD)
+await pastePicture()
+await sleep(600)
+await pastePicture()
+await sleep(600)
+// The first picture's cross: a real click on the button inside the chip.
+await page.locator(`${FIELD} > [contenteditable="false"] >> nth=0`).locator('button').click()
+await sleep(300)
+check('the picture left after the first is removed is renumbered on screen', await captions(), ['Image #1×'])
 
 await clear()
 await page.click(FIELD)
