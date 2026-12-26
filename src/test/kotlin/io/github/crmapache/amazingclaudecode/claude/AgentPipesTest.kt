@@ -103,7 +103,7 @@ class AgentPipesTest : BasePlatformTestCase() {
      */
     fun testAMessageLostToARestartIsToldOnceAndFreesTheTab() {
         val executableBefore = ClaudePreferences.executablePath
-        val cli = FakeCli.file(FakeAgentProcess.CLI)
+        val cli = fakeCli(FakeAgentProcess.CLI)
         ClaudePreferences.executablePath = cli.absolutePath
         try {
             val errors = CopyOnWriteArrayList<String>()
@@ -414,7 +414,7 @@ class AgentPipesTest : BasePlatformTestCase() {
 
     /** [FakeAgentProcess] on the JVM running this test. */
     private fun fakeAgent(vararg mode: String): OSProcessHandler =
-        OSProcessHandler(GeneralCommandLine(FakeCli.command(*mode)).withCharset(Charsets.UTF_8))
+        OSProcessHandler(GeneralCommandLine(fakeCommand(*mode)).withCharset(Charsets.UTF_8))
 
     /** The file whose appearance has [FakeAgentProcess.LATE_ECHO] read its input: not there yet. */
     private fun readsFrom(): File = File.createTempFile("agent-reads", null).also {

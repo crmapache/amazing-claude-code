@@ -141,10 +141,21 @@ class McpSettlingTest : BasePlatformTestCase() {
         assertFalse(hub().conversations.isRunning(otherTab))
     }
 
+    /** What a reconnect that failed left the server in is on the screens, not what it was in before the attempt. */
+    fun testAReconnectThatFailedIsSaidOnceAndTheListAskedForAgain() {
+        ask("connected+failed")
+        awaitStates("connected")
+
+        hub().catalog.reconnectMcp(tab, "docs")
+
+        awaitStates("connected", "failed")
+        assertEquals(1, refusals())
+    }
+
     private fun hub() = ClaudeSessionHub.getInstance(project)
 
     private fun ask(answers: String, of: String = tab) {
-        val file = FakeCli.file(FakeAgentProcess.MCP, answers)
+        val file = fakeCli(FakeAgentProcess.MCP + answers)
         clis += file
         ClaudePreferences.executablePath = file.absolutePath
         hub().catalog.refreshMcp(of)

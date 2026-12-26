@@ -1053,7 +1053,11 @@ internal class ProjectCatalog(
                 // would show the previous one.
                 scheduleMcpRefresh(sessionId, MCP_RECONNECT_REFRESH_SECONDS)
             },
-            onFailure = { error -> sendMcpActionResult(false, error) },
+            onFailure = { error ->
+                sendMcpActionResult(false, error)
+                // The list still says what it said before the attempt.
+                refreshMcp(sessionId, ifRunning = true)
+            },
         )
     }
 
