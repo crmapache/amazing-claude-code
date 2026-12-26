@@ -6,6 +6,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -143,13 +144,40 @@ class McpSettlingTest : BasePlatformTestCase() {
 
     /** What a reconnect that failed left the server in is on the screens, not what it was in before the attempt. */
     fun testAReconnectThatFailedIsSaidOnceAndTheListAskedForAgain() {
-        ask("connected+failed")
+        ask("connected+${FakeAgentProcess.REFUSED}+failed")
         awaitStates("connected")
 
         hub().catalog.reconnectMcp(tab, "docs")
 
         awaitStates("connected", "failed")
+        assertEquals(1, refusals("refused"))
         assertEquals(1, refusals())
+    }
+
+    /** One that worked is followed by a look nobody asked for, so nothing that look runs into is said. */
+    fun testTheLookAfterAReconnectThatWorkedIsQuiet() {
+        ask("failed+connected+${FakeAgentProcess.REFUSED}+connected")
+        awaitStates("failed")
+
+        hub().catalog.reconnectMcp(tab, "docs")
+
+        awaitStates("failed", "connected")
+        assertEquals(0, refusals())
+    }
+
+    /** The row waits for an answer, and a process put away takes with it the only one who could give it. */
+    fun testAReconnectWhoseProcessIsPutAwayIsAnsweredAtOnce() {
+        ask("connected+${FakeAgentProcess.SILENT}")
+        awaitStates("connected")
+
+        hub().catalog.reconnectMcp(tab, "docs")
+        hub().conversations.conversation(tab)!!.stop()
+
+        // Answered from a thread of its own.
+        val until = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(10)
+        while (System.currentTimeMillis() < until && refusals() == 0) Thread.sleep(50)
+        assertEquals(1, refusals(AwaitedControls.PROCESS_ENDED))
+        assertFalse(hub().conversations.isRunning(tab))
     }
 
     private fun hub() = ClaudeSessionHub.getInstance(project)
@@ -161,7 +189,10 @@ class McpSettlingTest : BasePlatformTestCase() {
         hub().catalog.refreshMcp(of)
     }
 
-    private fun refusals(): Int = recorder.received.count { it.contains("\"type\":\"mcpActionResult\"") }
+    private fun refusals(reason: String = ""): Int = recorder.received
+        .map { Json.parseToJsonElement(it).jsonObject }
+        .filter { it["type"]?.jsonPrimitive?.content == "mcpActionResult" && !it["ok"]!!.jsonPrimitive.boolean }
+        .count { reason in it["message"]!!.jsonPrimitive.content }
 
     private fun states(): List<String> = recorder.received
         .map { Json.parseToJsonElement(it).jsonObject }

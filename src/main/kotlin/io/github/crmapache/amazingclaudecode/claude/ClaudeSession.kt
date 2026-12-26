@@ -885,6 +885,8 @@ internal class ClaudeSession(
             onResult = onResult,
             onFailure = onFailure,
             timeoutSeconds = MCP_RECONNECT_TIMEOUT_SECONDS,
+            // The server's row stands on "Reconnecting…" until this is answered.
+            watched = true,
         ) { put("serverName", server) }
     }
 

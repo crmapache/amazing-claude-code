@@ -1049,12 +1049,14 @@ internal class ProjectCatalog(
             server,
             onResult = {
                 sendMcpActionResult(true, "Reconnecting $server…")
-                // Not at once: the handshake with a server takes seconds, and a status asked right away
-                // would show the previous one.
-                scheduleMcpRefresh(sessionId, MCP_RECONNECT_REFRESH_SECONDS)
+                // At once: the CLI answers when the server is already up. And quietly - behind a second server
+                // being reconnected this waits too long, which is no news to anyone.
+                refreshMcp(sessionId, ifRunning = true)
             },
             onFailure = { error ->
-                sendMcpActionResult(false, error)
+                // The process taken down under it - for an added server, a closed tab - is not the server's refusal.
+                val cutShort = error == AwaitedControls.PROCESS_ENDED
+                sendMcpActionResult(false, if (cutShort) "Reconnecting $server was cut short: $error." else error)
                 // The list still says what it said before the attempt.
                 refreshMcp(sessionId, ifRunning = true)
             },

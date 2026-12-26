@@ -47,8 +47,8 @@ object FakeAgentProcess {
     const val ECHO = "echo"
 
     /**
-     * Launched the way the CLI is, and answers `mcp_status`: what follows this name says how, a word per question and
-     * the last one from then on - a server's state, [REFUSED] or [LATE]. A reconnect is always refused.
+     * Launched the way the CLI is, and answers `mcp_status` and `mcp_reconnect`: what follows this name says how, a word
+     * per request and the last one from then on - a server's state, [REFUSED], [LATE] or [SILENT].
      */
     const val MCP = "mcp="
 
@@ -57,6 +57,9 @@ object FakeAgentProcess {
 
     /** An answer of [MCP] that keeps everything behind it waiting for two seconds, and is `pending` when it comes. */
     const val LATE = "late"
+
+    /** No answer of [MCP] at all. */
+    const val SILENT = "silent"
 
     /** [ECHO], but only once the file named after it exists - writes into it stand in the pipe until then. */
     const val LATE_ECHO = "late-echo"
@@ -118,12 +121,12 @@ object FakeAgentProcess {
         var asked = 0
         while (true) {
             val line = input.readLine() ?: return
-            val reconnect = line.contains("\"mcp_reconnect\"")
-            if (!reconnect && !line.contains("\"mcp_status\"")) continue
+            if (!line.contains("\"mcp_status\"") && !line.contains("\"mcp_reconnect\"")) continue
 
             val id = line.substringAfter("\"request_id\":\"").substringBefore('"')
-            val answer = if (reconnect) REFUSED else answers.getOrElse(asked) { answers.last() }
-            if (!reconnect) asked += 1
+            val answer = answers.getOrElse(asked) { answers.last() }
+            asked += 1
+            if (answer == SILENT) continue
             if (answer == LATE) Thread.sleep(2_000)
             val state = if (answer == LATE) "pending" else answer
             out.println(
