@@ -993,6 +993,12 @@
   }
 }
 
+/* The words of a markdown link to a file (see FileLink): nothing in them says they lead anywhere, so they
+   take a link's colour. The underline under the pointer stays the dotted one of every path (.pathLink). */
+.fileLink {
+  color: var(--acc-branch-light);
+}
+
 /* --- The agent's text inside a card that is about something else (see Glance) ---------- */
 
 /*

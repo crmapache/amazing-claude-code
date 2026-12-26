@@ -1,3 +1,4 @@
+import { linkRef } from './paths'
 import type { Paragraph, TableAlign, TableData, TextPart } from './types'
 
 /**
@@ -505,6 +506,9 @@ export const parseInline = (line: string): TextPart[] => {
       /(https?:\/\/\S+)/,
       /(?<!\\)\$((?:\\\$|[^$\s])(?:(?:\\\$|[^$\n])*(?:\\\$|[^$\s]))?)\$/,
       /\\\(([^\n]+?)\\\)/,
+      // A link to anything but a web address. Last, so that the groups above keep their numbers, and with a
+      // pair of brackets allowed inside: `app/(shop)/page.tsx` is an ordinary path.
+      /\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/,
     ]
       .map((fragment) => fragment.source)
       .join('|'),
@@ -537,13 +541,17 @@ export const parseInline = (line: string): TextPart[] => {
       last = match.index + match[0].length
     } else if (match[6] !== undefined) {
       const end = match.index + match[0].length
-      // Inside a word this is no italic at all but a name written as it is spelled in the code.
+      // Inside a word this is no italic at all but a name written as it is spelled in the code. Only the
+      // underscore itself is given back: the run up to the next one may hold the start of a link or of a
+      // piece of code, and `my_file and [the plan](docs/my_plan.md)` lost its link to exactly that.
       if (wordAdjacent(line, match.index, end)) {
-        parts.push({ text: match[0] })
+        parts.push({ text: '_' })
+        last = match.index + 1
+        pattern.lastIndex = last
       } else {
         for (const part of emphasized(match[6], { em: true })) parts.push(part)
+        last = end
       }
-      last = end
     } else if (match[8] !== undefined) {
       parts.push({ text: match[7] ?? match[8], href: match[8] })
       last = match.index + match[0].length
@@ -559,6 +567,19 @@ export const parseInline = (line: string): TextPart[] => {
       } else {
         parts.push({ text: match[0].slice(0, formula.opening) })
         last = match.index + formula.opening
+        pattern.lastIndex = last
+      }
+    } else if (match[12] !== undefined && match[13] !== undefined) {
+      if (linkRef(match[13])) {
+        // One piece whatever is written inside: the words are the link, and a second piece would bring the
+        // destination into the copy twice.
+        parts.push({ text: partsText(parseInline(match[12])), file: match[13] })
+        last = match.index + match[0].length
+      } else {
+        // `handlers[name](event)` is code rather than a link: only the bracket is given back, and the rest is
+        // read again as the ordinary line it is.
+        parts.push({ text: '[' })
+        last = match.index + 1
         pattern.lastIndex = last
       }
     }
@@ -660,8 +681,13 @@ export const plainLine = (source: string): string =>
  * formula's dollars are not decoration but the only spelling it has - stripped of them `\frac{a}{b}`
  * is a piece of TeX nothing will read back as a formula, here or anywhere it is pasted.
  */
-const partsText = (parts: TextPart[]): string =>
-  parts.map((part) => (part.math ? `$${part.text}$` : part.text)).join('')
+const partsText = (parts: TextPart[]): string => parts.map(partText).join('')
+
+const partText = (part: TextPart): string => (part.math ? `$${part.text}$` : part.text)
+
+/** The same for a copy, where a link to a file keeps the file: on screen it is a click away, in the clipboard it is gone. */
+const copiedText = (parts: TextPart[]): string =>
+  parts.map((part) => (part.file ? `[${part.text}](${part.file})` : partText(part))).join('')
 
 const plainParagraph = (paragraph: Paragraph): string => {
   // A formula standing on its own carries `math` on the PARAGRAPH, not on the one part that holds its
@@ -702,7 +728,7 @@ export const paragraphsText = (paragraphs: Paragraph[]): string => {
 }
 
 const blockLines = (paragraph: Paragraph): string[] => {
-  const text = partsText(paragraph.parts)
+  const text = copiedText(paragraph.parts)
 
   if (paragraph.table) return tableLines(paragraph.table)
   // Always on three lines, whichever way it was written: `$$ a^2 $$` and the same thing spread over
@@ -744,7 +770,7 @@ const fenceLength = (code: string): number => {
 
 /** A table as it was written: the head, the separator with the alignment, the rows. */
 const tableLines = (table: TableData): string[] => {
-  const row = (cells: TextPart[][]): string => `| ${cells.map((cell) => partsText(cell).trim()).join(' | ')} |`
+  const row = (cells: TextPart[][]): string => `| ${cells.map((cell) => copiedText(cell).trim()).join(' | ')} |`
 
   const separator = table.header.map((_, index) => SEPARATOR_SPEC[table.align[index] ?? 'none'])
 

@@ -7,6 +7,7 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
@@ -67,6 +68,8 @@ internal object OpenInEditor {
         /** The end of a range, when the reference named one - then it is selected rather than only reached. */
         val endLine: Int = 0,
         val endColumn: Int = 0,
+        /** The section a markdown link named, `first-steps` in `plan.md#first-steps` - see [headingLine]. */
+        val section: String = "",
         /** A line of text to land on when no number was named at all - see [lineOf]. */
         val find: String = "",
     )
@@ -115,7 +118,7 @@ internal object OpenInEditor {
 
     /** One file, opened where the reference points. Reads the file on the calling thread, never on the EDT. */
     private fun show(project: Project, file: VirtualFile, place: Place) {
-        val line = if (place.line > 0) place.line - 1 else lineOf(file, place.find)
+        val line = if (place.line > 0) place.line - 1 else lineOf(file, place)
         // The column only where the reference named one: a person who wrote "120:30" meant the
         // thirtieth character, and a caret at the start of the line answers a question nobody asked.
         val column = if (place.line > 0 && place.column > 0) place.column - 1 else 0
@@ -255,21 +258,106 @@ internal object OpenInEditor {
      * The number cannot come from the panel: the CLI answers an edit with a sentence about success and no
      * position in the file at all (checked against every conversation in the local archive), so what the
      * panel can honestly send is the first line the edit added - and here, with the file at hand, that
-     * line has exactly one obvious place.
+     * line has exactly one obvious place. The section of a markdown link is looked for the same way, among
+     * the file's headings.
      *
      * Zero - the top of the file - whenever there is nothing to look for, the text is not there, or the
      * file is big enough that reading it to answer would cost more than the answer is worth.
      */
-    private fun lineOf(file: VirtualFile, find: String): Int {
-        val needle = find.trim()
-        if (needle.isEmpty() || file.length > MAX_SEARCHED_BYTES) return 0
+    private fun lineOf(file: VirtualFile, place: Place): Int {
+        val needle = place.find.trim()
+        if (needle.isEmpty() && place.section.isEmpty()) return 0
+        if (file.length > MAX_SEARCHED_BYTES) return 0
 
-        val text = runCatching { VfsUtilCore.loadText(file) }.getOrNull() ?: return 0
+        // The text in the editor before the one on disk: with lines typed above and not saved yet, a line
+        // counted on disk is another line in the editor that opens.
+        val text = ReadAction.computeBlocking<String?, RuntimeException> {
+            FileDocumentManager.getInstance().getCachedDocument(file)?.text
+        } ?: runCatching { VfsUtilCore.loadText(file) }.getOrNull() ?: return 0
+        if (place.section.isNotEmpty()) return headingLine(text, place.section)
+
         val at = text.indexOf(needle)
         if (at < 0) return 0
 
         return text.substring(0, at).count { it == '\n' }
     }
+
+    /**
+     * The line of the heading a section's name stands for, counted from zero - or zero, the top of the file,
+     * when no heading goes by it.
+     *
+     * The name is asked for exactly first, and then with the dashes forgiven: a picture in front of a heading
+     * or a long dash inside it leaves a dash more than anybody writes from memory. Nothing else is forgiven -
+     * another section, opened with confidence, is worse than the top of the right file.
+     *
+     * The arithmetic and nothing else, so that it can be asked without an IDE (see OpenInEditorTest).
+     */
+    fun headingLine(text: String, section: String): Int {
+        val wanted = address(section)
+        if (wanted.isEmpty()) return 0
+
+        val headings = headingsOf(text)
+        val found = headings.firstOrNull { it.second == wanted }
+            ?: headings.firstOrNull { plainDashes(it.second) == plainDashes(wanted) }
+        return found?.first ?: 0
+    }
+
+    /**
+     * The headings of a markdown file: the line of each and its address on a web page of the repository. The
+     * second heading of the same name gets `-1` after it, the third `-2`, past the names already given out.
+     *
+     * A `#` inside a block of code is a comment rather than a heading, and a page of commands is full of those.
+     */
+    private fun headingsOf(text: String): List<Pair<Int, String>> {
+        val headings = mutableListOf<Pair<Int, String>>()
+        val taken = mutableMapOf<String, Int>()
+        var fence: String? = null
+
+        text.lineSequence().forEachIndexed { index, line ->
+            val open = fence
+            if (open != null) {
+                if (FENCE_END.find(line)?.groupValues?.get(1)?.startsWith(open) == true) fence = null
+                return@forEachIndexed
+            }
+
+            fence = FENCE.find(line)?.groupValues?.get(1)
+            val heading = HEADING.find(line)?.groupValues?.get(1) ?: return@forEachIndexed
+
+            // The words of a link without its address, and without the marks a heading may be closed with.
+            val base = address(heading.replace(LINK, "$1").trimEnd().trimEnd('#').trimEnd())
+            var name = base
+            while (name in taken) {
+                val next = taken.getValue(base) + 1
+                taken[base] = next
+                name = "$base-$next"
+            }
+            taken[name] = 0
+            headings += index to name
+        }
+
+        return headings
+    }
+
+    /** Small letters, a dash for a space, the punctuation gone. */
+    private fun address(text: String): String =
+        text.lowercase().replace(PUNCTUATION, "").replace(SPACE, "-")
+
+    private fun plainDashes(address: String): String = address.replace(DASHES, "-").trim('-')
+
+    /*
+     * Every one of these runs over a file nobody vouches for, so none may go back over what it has read: `[`
+     * two hundred thousand times in one line took two minutes before the brackets were kept out of the words.
+     *
+     * Four spaces in front make a line a piece of code by themselves, so neither a fence nor a heading has them.
+     * Backticks after the backticks of a fence make it a piece of code in a sentence.
+     */
+    private val FENCE = Regex("^ {0,3}(`{3,}+(?!.*`)|~{3,}+)")
+    private val FENCE_END = Regex("^ {0,3}(`{3,}+|~{3,}+)\\s*$")
+    private val HEADING = Regex("^ {0,3}#{1,6}[ \t]+(.+)")
+    private val LINK = Regex("\\[([^\\[\\]]*+)]\\([^()]*+\\)")
+    private val PUNCTUATION = Regex("[^\\p{L}\\p{M}\\p{N}_\\s-]")
+    private val SPACE = Regex("\\s")
+    private val DASHES = Regex("-+")
 
     /**
      * The files this path names: none, one, or several to choose from.
@@ -323,7 +411,8 @@ internal object OpenInEditor {
     fun written(path: String, base: String?, home: String? = homeFor(base)): Written? {
         val trimmed = path.trim()
         if (trimmed.isEmpty()) return null
-        if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) return null
+        // Either separator, mixed as well: Java on Windows reads `/\host\share` as `\\host\share`.
+        if (trimmed.length > 1 && trimmed.take(2).all { it == '/' || it == '\\' }) return null
         if (trimmed.any { it.isISOControl() }) return null
 
         val expanded = expandHome(trimmed, home)

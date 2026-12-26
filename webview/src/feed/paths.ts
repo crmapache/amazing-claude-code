@@ -32,6 +32,11 @@ export interface FileRef {
   endLine?: number
   endColumn?: number
   /**
+   * The section a markdown link named - `first-steps` out of `docs/plan.md#first-steps`. Which heading that is
+   * can only be told with the file at hand, so it travels as written and the IDE looks (see OpenInEditor).
+   */
+  section?: string
+  /**
    * This names a folder rather than a file, and a click on it shows the folder instead of opening it.
    *
    * Carried because the hover has to say what the click does, and only this side can say it before the
@@ -57,6 +62,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/
  * - a network path (`//host/share`, `\\host\share`). Opening one sends the machine to a host somebody
  *   else named, and on Windows it introduces itself on the way - the user's name and an answer to a
  *   password challenge, to whoever is listening. A click on a path in a chat must not be able to do that.
+ *   The two separators mixed (`/\host\share`) are the same thing: Java on Windows reads them as `\\host\share`.
  * - control characters: no filename has them.
  *
  * A web address is refused too, for an ordinary reason: it is already a link, and it belongs in a browser
@@ -68,7 +74,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/
 export const isOpenablePath = (path: string): boolean => {
   const trimmed = path.trim()
   if (!trimmed) return false
-  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) return false
+  if (/^[\\/]{2}/.test(trimmed)) return false
   if (trimmed.includes('://')) return false
   return !CONTROL.test(trimmed)
 }
@@ -184,6 +190,12 @@ const EDGES = /^[@(["']+|[).,;:"'\]]+$/g
  */
 const AT_LINE = /:(\d+)(?:-(\d+))?(?::(\d+)(?:-(\d+))?)?$/
 
+/** The same place the way a web page of the repository spells it: `App.tsx#L120`, `App.tsx#L120-L130`. */
+const HASH_LINE = /#L(\d+)(?:-L?(\d+))?$/
+
+/** A file with a section of it named after: the first `#` that stands right behind an extension, or a line. */
+const SECTION = /^(.*?\.[A-Za-z][A-Za-z0-9]{0,14}(?::[\d:-]+)?)#(.*)$/
+
 /** A drive letter at the front, which is the one place a colon belongs to the path rather than to a line. */
 const DRIVE = /^[A-Za-z]:[\\/]/
 
@@ -225,8 +237,12 @@ const EXTENSION = /\.([A-Za-z][A-Za-z0-9]{0,14})$/
  * keeps a script called `build` would otherwise turn the word "build" into a link across every answer,
  * and inside backticks alone is `Makefile` plainly a file rather than a word.
  */
-export const fileRef = (text: string, bare = true, known: KnownFiles = NOTHING_KNOWN): FileRef | null => {
-  const trimmed = text.trim().replace(EDGES, '')
+export const fileRef = (text: string, bare = true, known: KnownFiles = NOTHING_KNOWN): FileRef | null =>
+  pathRef(text.trim().replace(EDGES, ''), bare, known)
+
+/** The same, for a path already freed of the writing around it. */
+const pathRef = (written: string, bare: boolean, known: KnownFiles): FileRef | null => {
+  const trimmed = written.replace(HASH_LINE, (_, from: string, to?: string) => (to ? `:${from}-${to}` : `:${from}`))
   if (!isOpenablePath(trimmed)) return null
 
   const at = AT_LINE.exec(trimmed)
@@ -238,6 +254,8 @@ export const fileRef = (text: string, bare = true, known: KnownFiles = NOTHING_K
   const path = at ? trimmed.slice(0, at.index) : trimmed
 
   if (!path || FORBIDDEN.test(path)) return null
+  // A markdown link nobody read as one - in a block of code, or still being written: its words are no folder.
+  if (path.includes('](')) return null
 
   const drive = DRIVE.test(path)
   // A colon anywhere else is not a path's - it is a label, a time, a ratio.
@@ -279,6 +297,31 @@ export const fileRef = (text: string, bare = true, known: KnownFiles = NOTHING_K
     // its end is a line rather than a character in one.
     ...(column === undefined || endColumn === undefined ? {} : { endColumn }),
   }
+}
+
+/**
+ * The file a markdown link leads to - what stands in the brackets of `[the plan](docs/plan.md#steps)` - or
+ * nothing when it leads to none.
+ *
+ * A link's destination is written the way an address is, so a letter outside ASCII may come percent-encoded:
+ * it is decoded before anything is asked about it, or an encoded network path would walk past the refusal.
+ * What follows the `#` is a section of the file, unless the `#` is a letter of the name: `docs/note#1.md`.
+ */
+export const linkRef = (destination: string): FileRef | null => {
+  let path = destination
+  try {
+    path = decodeURIComponent(destination)
+  } catch {
+    // A percent sign that encodes nothing belongs to the name.
+  }
+  path = path.trim()
+
+  // A place in this very answer rather than a file.
+  if (path.startsWith('#')) return null
+
+  const [, name = path, section] = (!HASH_LINE.test(path) && SECTION.exec(path)) || []
+  const file = pathRef(name, true, NOTHING_KNOWN)
+  return file && section ? { ...file, section } : file
 }
 
 /**

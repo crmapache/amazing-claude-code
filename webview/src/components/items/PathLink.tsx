@@ -16,7 +16,7 @@ import s from '../feed.module.css'
  * answers, which are markdown (see Markdown), and the lines shown exactly as they came - a person's own
  * message, the text of an error (see LinkedText).
  */
-export const PathLink = ({ run, children }: { run: TextRun; children?: React.ReactNode }) => {
+export const PathLink = ({ run, className = '', children }: { run: TextRun; className?: string; children?: React.ReactNode }) => {
   const t = useT()
   const openFile = useOpenFile()
   const missing = useMissingFiles()
@@ -29,13 +29,15 @@ export const PathLink = ({ run, children }: { run: TextRun; children?: React.Rea
   const { folder, ...request } = ref
   // Pressed before and found nothing: the hover says so, and the next press asks the disk again.
   const does = missing.has(request.path) ? t.feed.copy.missing : folder ? t.feed.copy.openFolder : t.feed.copy.openFile
+  // A markdown link shows its words and hides where they lead, so the hover names the file as well.
+  const tooltip = run.text.includes(request.path) ? does : `${does}\n${request.path}`
 
   return (
     <button
       type="button"
-      className={s.pathLink}
+      className={`${s.pathLink} ${className}`}
       aria-label={`${does}: ${run.text}`}
-      data-tooltip={does}
+      data-tooltip={tooltip}
       {...pastMenu}
       onClick={() => openFile(request)}
     >
