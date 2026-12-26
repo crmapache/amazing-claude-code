@@ -1,13 +1,38 @@
 package io.github.crmapache.amazingclaudecode.claude
 
+import com.intellij.openapi.application.PathManager
+import com.intellij.openapi.util.SystemInfo
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.PrintStream
+import java.nio.file.Path
+
+/** The command that runs [FakeAgentProcess] in [mode]. */
+internal fun fakeCommand(vararg mode: String): List<String> {
+    val java = Path.of(System.getProperty("java.home"), "bin", if (SystemInfo.isWindows) "java.exe" else "java")
+    // Its own classes and Kotlin's, and nothing else.
+    val classpath = listOf(FakeAgentProcess::class.java, Unit::class.java)
+        .joinToString(File.pathSeparator) { checkNotNull(PathManager.getJarPathForClass(it)) { "no path for $it" } }
+
+    return listOf(java.toString(), "-cp", classpath, FakeAgentProcess::class.java.name, *mode)
+}
+
+/** [FakeAgentProcess] in [mode] as an executable a conversation launches by itself, the way npm installs the CLI. */
+internal fun fakeCli(mode: String): File {
+    val command = fakeCommand(mode).joinToString(" ") { "\"$it\"" }
+
+    return File.createTempFile("fake-claude", if (SystemInfo.isWindows) ".cmd" else ".sh").apply {
+        writeText(if (SystemInfo.isWindows) "@$command %*\r\n" else "#!/bin/sh\nexec $command \"$@\"\n")
+        setExecutable(true)
+    }
+}
 
 /**
- * A stand-in for the CLI as a process of its own, for [AgentPipesTest]. What it reproduces is how the real one
- * uses its two pipes, and nothing else: run on the JVM the tests run on, so it behaves the same on every system.
+ * A stand-in for the CLI as a process of its own, for [AgentPipesTest] and [CarryOnFlowTest]. What it reproduces is
+ * how the real one uses its two pipes, and nothing else: run on the JVM the tests run on, so it behaves the same on
+ * every system.
  */
 object FakeAgentProcess {
 
@@ -34,6 +59,13 @@ object FakeAgentProcess {
      * once for anything else (a look at `--help`).
      */
     const val CLI = "cli"
+
+    /**
+     * [CLI], but one that works: asked for a conversation it reads its input to the end, and to anything else (a look
+     * at `--help`) it says `--setting-sources --input-format` and is gone. A flag a launch asks the file about (see
+     * ClaudeExecutable.supportsFlag) and does not find in that line is left out.
+     */
+    const val LISTENING_CLI = "listening-cli"
 
     /** The subtype of the line [FLOOD], [ECHO] and [LATE_ECHO] answer every line of their input with. */
     const val HEARD = "heard"
@@ -63,6 +95,12 @@ object FakeAgentProcess {
                 Thread.sleep(Long.MAX_VALUE)
             }
             CLI -> if ("--input-format" in args) Thread.sleep(Long.MAX_VALUE)
+            LISTENING_CLI -> if ("--input-format" in args) {
+                System.`in`.transferTo(OutputStream.nullOutputStream())
+            } else {
+                out.println("--setting-sources --input-format")
+                out.flush()
+            }
         }
     }
 

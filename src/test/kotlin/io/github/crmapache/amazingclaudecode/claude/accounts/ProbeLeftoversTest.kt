@@ -1,6 +1,8 @@
 package io.github.crmapache.amazingclaudecode.claude.accounts
 
+import io.github.crmapache.amazingclaudecode.claude.HostOs
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.attribute.BasicFileAttributeView
@@ -48,6 +50,19 @@ class ProbeLeftoversTest {
         path.setLastModified(at)
         return path
     }
+
+    /**
+     * Makes [link] a link to [target], or says it could not: Windows lets only an administrator make one, or anybody
+     * once its developer mode is on, and a test that needs a link has nothing to prove without it.
+     */
+    private fun linked(link: File, target: File): Boolean =
+        try {
+            Files.createSymbolicLink(link.toPath(), target.toPath())
+            true
+        } catch (refused: IOException) {
+            if (!HostOs.isWindows) throw refused
+            false
+        }
 
     // The reported machine: 1,029 of these in usage/default, about 450 MB each.
     @Test
@@ -117,7 +132,7 @@ class ProbeLeftoversTest {
         val outside = folder(File(root, "outside"), old)
         val link = File(usage, "default/plugins/marketplaces/temp_git_1793258875123_ln")
         link.parentFile.mkdirs()
-        Files.createSymbolicLink(link.toPath(), outside.toPath())
+        if (!linked(link, outside)) return
         // The link's own date, not its target's: setLastModifiedTime would follow it.
         Files.getFileAttributeView(link.toPath(), BasicFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)
             .setTimes(FileTime.fromMillis(old), null, null)
@@ -134,7 +149,7 @@ class ProbeLeftoversTest {
         val elsewhere = File(root, "elsewhere")
         val clone = folder(File(elsewhere, "plugins/marketplaces/temp_git_1793258875123_zz"), old)
         usage.mkdirs()
-        Files.createSymbolicLink(File(usage, "linked").toPath(), elsewhere.toPath())
+        if (!linked(File(usage, "linked"), elsewhere)) return
 
         ProbeLeftovers.sweep(usage, identity, now)
 

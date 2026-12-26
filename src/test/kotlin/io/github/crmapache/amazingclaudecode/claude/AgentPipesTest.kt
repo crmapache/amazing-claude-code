@@ -2,12 +2,9 @@ package io.github.crmapache.amazingclaudecode.claude
 
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
-import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.io.File
-import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -106,7 +103,7 @@ class AgentPipesTest : BasePlatformTestCase() {
      */
     fun testAMessageLostToARestartIsToldOnceAndFreesTheTab() {
         val executableBefore = ClaudePreferences.executablePath
-        val cli = fakeCli()
+        val cli = fakeCli(FakeAgentProcess.CLI)
         ClaudePreferences.executablePath = cli.absolutePath
         try {
             val errors = CopyOnWriteArrayList<String>()
@@ -423,25 +420,6 @@ class AgentPipesTest : BasePlatformTestCase() {
     private fun readsFrom(): File = File.createTempFile("agent-reads", null).also {
         it.delete()
         it.deleteOnExit()
-    }
-
-    /** [FakeAgentProcess] as an executable a conversation launches by itself, the way npm installs the CLI. */
-    private fun fakeCli(): File {
-        val command = fakeCommand(FakeAgentProcess.CLI).joinToString(" ") { "\"$it\"" }
-
-        return File.createTempFile("fake-claude", if (SystemInfo.isWindows) ".cmd" else ".sh").apply {
-            writeText(if (SystemInfo.isWindows) "@$command %*\r\n" else "#!/bin/sh\nexec $command \"$@\"\n")
-            setExecutable(true)
-        }
-    }
-
-    private fun fakeCommand(vararg mode: String): List<String> {
-        val java = Path.of(System.getProperty("java.home"), "bin", if (SystemInfo.isWindows) "java.exe" else "java")
-        // Its own classes and Kotlin's, and nothing else.
-        val classpath = listOf(FakeAgentProcess::class.java, Unit::class.java)
-            .joinToString(File.pathSeparator) { checkNotNull(PathManager.getJarPathForClass(it)) { "no path for $it" } }
-
-        return listOf(java.toString(), "-cp", classpath, FakeAgentProcess::class.java.name, *mode)
     }
 
     /** Until [writer] stands inside the write into the pipe rather than on its way to it. */
