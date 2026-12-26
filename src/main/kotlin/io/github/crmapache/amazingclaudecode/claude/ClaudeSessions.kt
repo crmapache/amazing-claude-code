@@ -813,7 +813,11 @@ internal class ClaudeSessions(
         onFailure: (String) -> Unit = {},
         ifRunning: Boolean = false,
     ) {
-        if (ifRunning && !isRunning(sessionId)) return
+        if (ifRunning) {
+            // Never through [awake]: a process gone between the look and the call would be raised by it.
+            sessions[sessionId]?.takeIf { it.isRunning }?.requestMcpStatus(onResult, onFailure)
+            return
+        }
 
         awake(sessionId).requestMcpStatus(onResult, onFailure)
     }
