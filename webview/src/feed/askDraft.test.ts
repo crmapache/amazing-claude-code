@@ -3,6 +3,7 @@ import {
   answerFor,
   answersOf,
   askAnswered,
+  askReply,
   EMPTY_ASK_DRAFT,
   firstUnanswered,
   openOwnAnswer,
@@ -100,6 +101,22 @@ describe('what travels to the agent', () => {
     expect(answersOf([single, many], draft)).toEqual([
       { question: 'Question q-0', answer: 'Drop it' },
       { question: 'Question q-1', answer: 'Tests, Docs' },
+    ])
+  })
+
+  /** The question dimmed as the echo it is, the answer as the person's own words (see UserToken.echo). */
+  it('is drawn in the feed as every question beside the answer to it, one left unanswered out', () => {
+    const { tokens } = askReply([
+      { question: 'Which colour?', answer: 'Blue' },
+      { question: 'Which size?', answer: ' ' },
+      { question: 'Which shape?', answer: 'Round' },
+    ])
+
+    expect(tokens).toEqual([
+      { kind: 'text', value: 'Which colour?', echo: true },
+      { kind: 'text', value: '\nBlue' },
+      { kind: 'text', value: '\n\nWhich shape?', echo: true },
+      { kind: 'text', value: '\nRound' },
     ])
   })
 

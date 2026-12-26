@@ -103,7 +103,7 @@ parallel-tabs. Снимки проекта при совпавших начал�
 - `models` у `usage`, `ModelUsageWindow`, `hiddenIndicators`, `setHiddenIndicators`, факт `indicators` - indicators
 - `sessionMenu`, `sessionInfo` (запрос и ответ) - session-info; `command`/`account`/`onDefault` у ответа `sessionInfo` - terminal-handoff
 - `terminal`, `terminalRefused`, `toTerminal`, `showTerminal`, `fromTerminal`, `TerminalHoldState`, `TerminalRefusal`, `'terminal'` в `PanelKeyCommand` - terminal-handoff
-- `toolUseResult` у `AgentUserEvent`, `text` у `askAnswer` - permissions; `origin` у `AgentUserEvent` - history
+- `toolUseResult` у `AgentUserEvent`, `text` и `tokens` у `askAnswer` - permissions; `origin` у `AgentUserEvent` - history
 - `settingSources` в `init`, `setSettingSources`, `askSettingSources`, `accountOutranked`, `api_error_status` - setting-sources
 - `sideQuestion`, `sideQuestionCancel`, `sideAnswer`, `sideProgress` - btw
 - `panelKey`, `panelKeys`, `openKeymap`, `PanelKeyCommand`, `PanelKeyName`, `PanelKeyStroke` - panel-keys
