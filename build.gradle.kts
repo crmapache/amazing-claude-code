@@ -54,6 +54,18 @@ dependencies {
         bundledPlugin("com.intellij.modules.jcef")
         // Signing in to Claude Code is interactive, so it goes through the built-in terminal.
         bundledPlugin("org.jetbrains.plugins.terminal")
+        // The commit window's partly ticked files and the platform's own patch writer live in the
+        // version control module's implementation half (and the ranges of those files in its shared
+        // half), which are not on the compile classpath by themselves. At run time they are already
+        // ours: they are among the modules behind com.intellij.modules.vcs.
+        bundledModule("intellij.platform.vcs.impl")
+        bundledModule("intellij.platform.vcs.impl.shared")
+        // The recent commits of a Git repository, asked of the IDE's own Git (and the distributed
+        // version control module that Git's repository classes are built on). Only a build-time need: at run time the
+        // plugin is an optional dependency (see plugin.xml).
+        bundledPlugin("Git4Idea")
+        bundledModule("intellij.platform.vcs.dvcs")
+        bundledModule("intellij.platform.vcs.dvcs.impl")
         testFramework(TestFrameworkType.Platform)
     }
 }
@@ -155,6 +167,8 @@ intellijPlatform {
               your next message, costing no turn and no permission prompt.</li>
               <li><b>Improve prompt</b> - the sparkle rewrites your draft in a run of its own, costing
               your conversation no context, and one button puts your words back.</li>
+              <li><b>Commit messages</b> - a button on the commit message field writes one from the
+              ticked changes, after the way the repository's last commits are worded.</li>
               <li><b>Voice input</b> with a Deepgram key of your own: hold a hotkey, even from the
               editor.</li>
               <li><b>Sound alerts</b> for the seven moments worth one, and only when you are not
