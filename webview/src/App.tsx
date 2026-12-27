@@ -2847,14 +2847,15 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               ownPrompts.current.delete(message.id)
               break
             }
-            // A message this window did not send: one fired out of the queue, or written from a phone or a
-            // second panel. It begins a turn all the same, so the chips of the agents that finished in the
-            // last one are cleared exactly as they are for a message typed here (see submit).
+            // A message this window did not draw: one fired out of the queue, written from a phone or a
+            // second panel, or the answer to a question (see sendAnswers). One that begins a turn clears the
+            // chips of the agents that finished in the last one, exactly as a message typed here does (see
+            // submit); one said into a running turn leaves them, and the stream on screen, alone.
             //
             // Not while a feed is being restored: the journal hands over the very same messages as
             // history, and every one of them would hide the agents of the turn it began - a panel merely
             // reloaded would come back with an empty strip of chips.
-            if (!restoring.current[message.sessionId]) {
+            if (!restoring.current[message.sessionId] && !message.steering) {
               clearFinishedAgents(message.sessionId)
               if (message.sessionId === activeRef.current) setActiveStream('main')
             }
@@ -4312,12 +4313,12 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * Unless there is no turn left to stand on it - a conversation abandoned on a question and opened
    * again from the history (see revivedAsk in build.ts). Then the very same answer travels as an
    * ordinary message, which is what the shell does with it when nobody is waiting (see answerAsk in
-   * SessionPermissions), and the feed has to be told that a turn is beginning rather than being written
-   * into: marked as steering, the panel showed neither the spinner nor the counter over an agent that
-   * was, by then, genuinely working.
+   * SessionPermissions).
    *
-   * Into the feed the answer still goes as the person's own line: otherwise the conversation would keep a
-   * question with not a trace of an answer to it.
+   * Into the feed the answer goes as the person's own line - otherwise the conversation would keep a
+   * question with not a trace of an answer to it - but it is not drawn here: the IDE echoes it to every
+   * screen, this one included (see promptEcho). Only the IDE knows whether this answer was taken, rather
+   * than one given on a phone a moment earlier, and whether it went into the turn or began one.
    */
   const sendAnswers = useCallback(
     (itemId: string, answers: { question: string; answer: string }[]) => {
@@ -4330,8 +4331,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
       // The pairs, and the same as text for when nobody is left to wait for them - one shape for the desk
       // and the phone (see askReply).
       const reply = askReply(answers)
-      const answered = reply.answered
-      if (answered.length === 0) return
+      if (reply.answered.length === 0) return
 
       send({
         type: 'askAnswer',
@@ -4339,25 +4339,10 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
         id: itemId,
         answers: reply.answers,
         text: reply.text,
-      })
-      dispatchPanel({
-        session: active,
-        action: {
-          kind: 'prompt',
-          // The same text into the feed but in pieces: the question as a token separate from its answer.
-          // Only that way does the card know which lines the person wrote and which the panel filled in,
-          // and dims precisely the repeated question (see UserToken.echo) - from the text alone that is
-          // indistinguishable.
-          tokens: answered.flatMap<UserToken>((entry, index) => [
-            { kind: 'text', value: index === 0 ? entry.question : `\n\n${entry.question}`, echo: true },
-            { kind: 'text', value: `\n${entry.answer}` },
-          ]),
-          quotes: [],
-          steering: running,
-        },
+        tokens: reply.tokens,
       })
     },
-    [cards, active, forgetAskDraft, running],
+    [cards, active, forgetAskDraft],
   )
 
   const decidePermission = useCallback(

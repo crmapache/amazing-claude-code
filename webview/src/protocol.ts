@@ -2634,8 +2634,18 @@ export type WebviewMessage =
    *
    * `text` is the same answer as ordinary text, in case there is nobody left waiting for it (the
    * conversation has been restarted since): then it travels as the next message.
+   *
+   * `tokens` are the pieces the feed draws the answer from. No screen draws it on the press, the one it was
+   * given on included: it comes back to all of them as a promptEcho, and only if the answer was taken.
    */
-  | { type: 'askAnswer'; sessionId: string; id: string; answers: Record<string, string>; text: string }
+  | {
+      type: 'askAnswer'
+      sessionId: string
+      id: string
+      answers: Record<string, string>
+      text: string
+      tokens?: unknown
+    }
   /**
    * The question was closed without an option being picked: the person will answer in their own words
    * in the input field. The agent gets a refusal of its call - silence would leave the turn standing on

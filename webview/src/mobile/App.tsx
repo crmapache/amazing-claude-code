@@ -2888,13 +2888,14 @@ export const App = () => {
                   decision,
                 })
               }
-              onAsk={(id, answers, text) =>
+              onAsk={(id, answers, text, tokens) =>
                 command(screen.agentId, screen.projectKey, {
                   type: 'askAnswer',
                   sessionId: screen.sessionId,
                   id,
                   answers,
                   text,
+                  tokens,
                 })
               }
               // Closed here at once rather than when the IDE says so, as at the desk: the card is gone from
