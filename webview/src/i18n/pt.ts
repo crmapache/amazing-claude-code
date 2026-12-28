@@ -173,6 +173,9 @@ export const pt: Dict = {
     ownFontSub: 'Só o painel - o editor e o terminal ficam como estão',
     ownFontChosen: (font) => `${font}, só no painel`,
     fontsNote: 'Fontes monoespaçadas deste computador. O painel é composto como um terminal, para que código e tabelas mantenham as colunas.',
+    conversation: 'CONVERSA',
+    timeline: 'Mostrar a linha do tempo da conversa',
+    timelineHint: 'Um ponto para cada mensagem sua, à esquerda do painel',
   },
 
   restoreTabs: {
@@ -757,7 +760,7 @@ export const pt: Dict = {
   keys: {
     note: 'As teclas funcionam enquanto o foco está no painel. As de abas são as que trocam e fecham abas do editor no mapa de teclas do seu IDE.',
     notSet: 'Não definido',
-    keymapNote: 'As teclas de abas, a fila e abrir o painel são ações do IDE - redefina em Settings | Keymap.',
+    keymapNote: 'As teclas de abas, a fila, as suas mensagens e abrir o painel são ações do IDE - redefina em Settings | Keymap.',
     openKeymap: 'Alterar no Keymap',
     groups: { tabs: 'Abas', message: 'Campo da mensagem', agent: 'Agente', panel: 'Painel' },
     rows: {
@@ -794,6 +797,11 @@ export const pt: Dict = {
       forkWhen: 'com texto selecionado no feed',
       terminal: 'Continuar no terminal',
       terminalWhen: 'uma ação do IDE, sem tecla até você atribuir uma',
+      previousPrompt: 'Sua mensagem anterior',
+      nextPrompt: 'Sua próxima mensagem',
+      firstPrompt: 'Sua primeira mensagem',
+      firstPromptWhen: 'entre as já carregadas',
+      toBottom: 'Fim da conversa',
     },
   },
 
@@ -1172,6 +1180,10 @@ export const pt: Dict = {
       cancel: 'Não continuar',
     },
     jumpToLatest: 'Ir para a mais recente',
+    timeline: 'Linha do tempo da conversa',
+    timelineEarlier: 'Mensagens anteriores',
+    timelineLater: 'Mensagens seguintes',
+    timelineLoading: 'Carregando…',
     copyBlock: 'Copiar este bloco',
     copyReply: 'Copiar a resposta inteira',
     moreActions: 'Mais',

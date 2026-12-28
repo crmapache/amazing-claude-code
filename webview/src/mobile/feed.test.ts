@@ -1,6 +1,7 @@
 import { en } from '../i18n/en'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ShellMessage } from '../protocol'
+import { askTokens } from '../feed/askDraft'
 import { contextOf } from '../feed/build'
 import { streamStatus } from '../feed/streamStatus'
 import type { CardState } from '../hooks/useCardState'
@@ -185,6 +186,25 @@ describe('the phone building a conversation', () => {
 
     expect(contextOf(feed.state, 200_000)).toEqual({ used: 287_000, limit: 1_000_000, percent: 29 })
     expect(feed.seq).toBe(6900)
+  })
+
+  /*
+   * The report: a question answered from the phone left no trace of the answer on it. The phone draws nothing on
+   * the press - the answer comes back as an echo, said into the turn and with no name of its own.
+   */
+  it('shows the answer to a question as it comes back from the IDE, without starting a turn over it', () => {
+    const tokens = askTokens([{ question: 'Which fruit?', answer: 'Apple' }])
+    const began = 1_700_000_000_000
+    const feed = apply([
+      message({ type: 'status', sessionId: 'main', state: 'running', seq: 1, at: began }),
+      { ...assistant('One thing to settle.'), seq: 2 } as ShellMessage,
+      message({ type: 'promptEcho', sessionId: 'main', tokens, steering: true, seq: 3, at: began + 60_000 }),
+    ])
+
+    const line = feed.state.items.at(-1)
+    expect(line).toMatchObject({ kind: 'user', tokens, steering: true })
+    expect(line).not.toHaveProperty('uuid')
+    expect(feed.state.turnStartedAt).toBe(began)
   })
 
   /*
@@ -791,6 +811,22 @@ describe('the phone building a conversation', () => {
 
       expect(feed.state.reachedStart).toBe(true)
       expect(feed.state.items.some((item) => item.kind === 'checkpoint')).toBe(false)
+    })
+
+    /** The terminal's turns go under the feed: they carry no cursor, and that is not "the beginning is here". */
+    it('leaves the boundary where it was when turns from the terminal are added', () => {
+      const feed = apply([
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0 }),
+        replayed('page top', 'u50'),
+        message({ type: 'replayFinished', sessionId: 'main', cursor: 'u50' }),
+        replayed('done in the terminal', 'u60'),
+        message({ type: 'replayFinished', sessionId: 'main', tail: true }),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 9 }),
+      ])
+
+      expect(feed.state.reachedStart).toBe(false)
+      expect(feed.state.oldestEventUuid).toEqual('u50')
+      expect(feed.state.items[0]?.kind).toEqual('checkpoint')
     })
 
     /**

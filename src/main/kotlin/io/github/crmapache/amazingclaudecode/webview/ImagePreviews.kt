@@ -16,6 +16,7 @@ import kotlin.math.sqrt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -120,26 +121,38 @@ internal object ImagePreviews {
      * The line is found by its raw text and only then parsed: a transcript of a working day is tens of
      * megabytes, and parsing every line of it to find one would cost seconds. A message's pictures stand in
      * its content as blocks of their own, in the order they were pasted - the same order the chips stood in.
+     *
+     * The line after it is asked too: a person's own slash command keeps only its name and arguments under the
+     * message's uuid, and its pictures go into the record of what it expanded to, written right below. One line
+     * and no further: a message whose pictures are nowhere must not cost a pass over the rest of the file.
      */
     fun ofTranscript(transcripts: List<File>, uuid: String, index: Int): Picture? {
         if (uuid.isBlank() || index < 0) return null
         val needle = "\"uuid\":\"$uuid\""
 
         for (file in transcripts) {
-            val line = runCatching {
-                file.useLines { lines -> lines.firstOrNull { it.startsWith("{") && it.contains(needle) } }
-            }.getOrNull() ?: continue
+            val found = runCatching {
+                file.useLines { lines ->
+                    lines.dropWhile { !(it.startsWith("{") && it.contains(needle)) }.take(2).toList()
+                }
+            }.getOrNull().orEmpty()
+            if (found.isEmpty()) continue
 
-            return pictureOf(line, uuid, index)
+            return found.firstNotNullOfOrNull { pictureOf(it, uuid, index) }
         }
 
         return null
     }
 
-    /** The [index]-th picture block of one transcript line - apart from the disk, so a test can ask it. */
+    /**
+     * The [index]-th picture block of one transcript line - apart from the disk, so a test can ask it. The line
+     * is the message [uuid] itself or what the CLI expanded it to: its own record, hung on the message.
+     */
     internal fun pictureOf(line: String, uuid: String, index: Int): Picture? = runCatching {
         val entry = Json.parseToJsonElement(line).jsonObject
-        if (entry["uuid"]?.jsonPrimitive?.contentOrNull != uuid) return null
+        val expanded = entry["isMeta"]?.jsonPrimitive?.booleanOrNull == true
+        val owner = if (expanded) "parentUuid" else "uuid"
+        if (entry[owner]?.jsonPrimitive?.contentOrNull != uuid) return null
 
         val content = entry["message"]?.jsonObject?.get("content") as? JsonArray ?: return null
         val pictures = content.mapNotNull { it as? JsonObject }.filter { it.text("type") == "image" }

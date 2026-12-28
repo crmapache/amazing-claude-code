@@ -14,7 +14,9 @@ import { carriesPick, modelFamily, normalizeMode, sameModel } from '../catalog'
 import { parseParagraphs } from './markdown'
 import { initialPanelState, push, type PanelAction, type PanelState } from './panelState'
 import { isPinnable, togglePin } from './pins'
+import { countPrompts } from './timeline'
 import { applyApiRetry, closeRetry, closeRetryFor } from './retry'
+import { askTokens } from './askDraft'
 import { declineSuggestion, takeSuggestion, withoutSuggestion } from './suggestion'
 import {
   appendAgentLog,
@@ -340,7 +342,7 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
     case 'attentionEnded':
       return state.waitStartedAt === undefined
         ? state
-        : { ...state, pausedMs: state.pausedMs + (now - state.waitStartedAt), waitStartedAt: undefined }
+        : { ...state, pausedMs: state.pausedMs + ongoingWait(state, now), waitStartedAt: undefined }
 
     case 'suggestionDismissed':
       return declineSuggestion(state)
@@ -381,7 +383,13 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
     }
 
     case 'replayFinished':
-      return withEarlier(revivedAsk(applyReplayFinished(finishCompacting(state), now)), action.cursor)
+      // The question is looked for before the replay is closed: closing puts the last turn's list of
+      // changed files at the end of the feed (see closeChanges), and to revivedAsk anything below the
+      // question means the talk moved on.
+      return withEarlier(
+        applyReplayFinished(revivedAsk(finishCompacting(countedAbove(state, action))), now),
+        action.cursor,
+      )
 
     case 'prompt': {
       const message: UserItem = {
@@ -400,12 +408,13 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
       // and the unfinished answer it is printing right now must not be interrupted - clearing the
       // streaming fields would wipe it off the screen mid-sentence.
       if (action.steering) {
-        return { ...withoutSuggestion(state), seq: state.seq + 1, items: [...state.items, message] }
+        const open = closeRevivedAsk(withoutSuggestion(state))
+        return { ...open, seq: state.seq + 1, items: [...open.items, message] }
       }
 
       // A turn that ended without a result to list its files (see closeChanges) has them listed here, at
       // the edge of the next one.
-      const closed = closeChanges(state)
+      const closed = closeChanges(closeRevivedAsk(state))
 
       return {
         ...closed,
@@ -668,6 +677,7 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
         seq: page.seq,
         items: [...page.items, ...answered.items],
         lastPageRows: page.items.filter(drawnInFeed).length,
+        promptsAbove: lessAbove(answered.promptsAbove, page.items),
       }
 
       return withEarlier(merged, action.cursor ?? null)
@@ -731,7 +741,7 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
 
   const rest = state.items.filter((item) => !(item.kind === 'checkpoint' && item.chip === EARLIER_CHIP))
   const mark: FeedItem[] = cursor
-    ? [{ id: 'earlier', kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
+    ? [{ id: EARLIER_ROW, kind: 'checkpoint', chip: EARLIER_CHIP, target: '', targetKey: 'earlier' as const }]
     : []
 
   return {
@@ -742,8 +752,46 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
   }
 }
 
+/**
+ * How many of the person's messages the end of a replay leaves above the feed (see PanelState.promptsAbove). An
+ * end that says nothing about the boundary says nothing about this either.
+ *
+ * A mark already standing over the replay means its first messages are gone from the journal it was handed over
+ * from: they were not counted as standing above it, and every number under the mark would be short of them.
+ */
+const countedAbove = (state: PanelState, end: { cursor?: string | null; promptsAbove?: number }): PanelState =>
+  end.cursor === undefined
+    ? state
+    : { ...state, promptsAbove: beginsMidway(state.items) ? undefined : end.promptsAbove }
+
+/**
+ * The count above the feed once [items] are on this side of it. Never below zero: the IDE counts by the look of
+ * a line and the feed by what it drew of it, and a rare message the two disagree about must not number
+ * anything minus one.
+ */
+const lessAbove = (above: number | undefined, items: FeedItem[]): number | undefined =>
+  above === undefined ? undefined : Math.max(0, above - countPrompts(items))
+
+/**
+ * How many of the person's messages come before the first one in this feed, undefined when nobody knows.
+ *
+ * Without the mark there are none: the conversation began in this tab, was cleared in it, or is loaded to its
+ * beginning.
+ */
+export const promptsBefore = (state: Pick<PanelState, 'items' | 'promptsAbove'>): number | undefined =>
+  beginsMidway(state.items) ? state.promptsAbove : 0
+
+/**
+ * What the end of a replay says about the conversation above it, in [withEarlier]'s three words: the seam,
+ * null for "the beginning is on screen", undefined for nothing at all - a tail from the terminal was added
+ * under the feed, and read as a missing cursor it took away the mark over messages still not loaded.
+ */
+export const replayBoundary = (message: { cursor?: string; tail?: boolean }): string | null | undefined =>
+  message.tail ? undefined : (message.cursor ?? null)
+
 /** The mark over a feed that begins mid-conversation - a button wherever there is something to fetch. */
 const EARLIER_CHIP = 'EARLIER'
+export const EARLIER_ROW = 'earlier'
 
 /**
  * Whether this feed begins partway through its conversation - the mark above it says so.
@@ -997,6 +1045,26 @@ const revivedAsk = (state: PanelState): PanelState => {
 }
 
 /**
+ * A revived question the talk has gone past is a record again.
+ *
+ * A question of a live turn is closed by the IDE when a message is written over it (see answeredInChat in
+ * SessionPermissions): it holds the request and tells every screen. Of a revived one it holds nothing - the
+ * process that asked is gone - so the card stayed over the field through the whole of the next turn, with
+ * "Waiting for you" under the feed and the turn counted as a pause.
+ *
+ * Closed by the message itself, wherever it comes from: typed here, echoed from another screen, said by the
+ * panel, or read back from a transcript the talk went on in (see addReplayedPrompt). Not by a second end of
+ * a replay: the list of changed files may stand below the question by then, and coming back from a terminal
+ * where nothing was said would close it for no reason.
+ */
+const closeRevivedAsk = (state: PanelState): PanelState => {
+  const revived = (item: FeedItem): boolean => item.kind === 'ask' && item.reopened === true && !item.historic
+  if (!state.items.some(revived)) return state
+
+  return { ...state, items: state.items.map((item) => (revived(item) ? { ...item, historic: true } : item)) }
+}
+
+/**
  * The process died on its own rather than at our request. Any card that was "running" at that moment
  * would otherwise hang there forever - we close them outright and leave an unambiguous note in the feed
  * about what happened.
@@ -1093,6 +1161,9 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
       ? kept
       : [...kept, { id: `rewound-${state.seq}`, kind: 'checkpoint', chip: 'REWIND', target: '', targetKey: 'rewound' }],
     seq: state.seq + 1,
+    // The message lay above everything held here, and how far above is not known: what is left of the
+    // conversation cannot be counted until its beginning is on screen.
+    promptsAbove: at < 0 && all ? undefined : state.promptsAbove,
     pins,
     pinsKnown: state.pinsKnown || pins.length !== state.pins.length,
     streamingText: '',
@@ -1240,9 +1311,18 @@ export const stintElapsed = (state: PanelState, now: number): number => {
 
   // A decision taken this very moment: the effect that carries waitStartedAt into pausedMs has not run
   // yet (it fires after the render), so the pause under way is counted in right here.
-  const ongoingWait = state.waitStartedAt ? now - state.waitStartedAt : 0
-  return Math.max(0, now - from - state.pausedMs - ongoingWait)
+  return Math.max(0, now - from - state.pausedMs - ongoingWait(state, now))
 }
+
+/**
+ * How much of the wait under way falls inside the stint.
+ *
+ * A wait can be older than the work: a card stands over an idle tab, another screen answers it, and the turn
+ * that answer starts comes up here with the card still open. The minutes it had stood there before are
+ * nobody's work, and taken out of the new turn they held its counter at zero.
+ */
+const ongoingWait = (state: PanelState, now: number): number =>
+  state.waitStartedAt === undefined ? 0 : now - Math.max(state.waitStartedAt, state.stintStartedAt ?? 0)
 
 /**
  * A message's content as a list of blocks - however it arrived.
@@ -1639,9 +1719,8 @@ const applyAgentEvent = (
       // put it there: that record is the only trace that the person said anything at all, and without it
       // a past conversation's feed consisted of answers alone.
       const withPrompt = replay ? addReplayedPrompt(noted, event, now) : noted
-      // And the same for an answer given to a question with options: the panel wrote that line itself
-      // when the button was pressed, and the transcript kept only the tool's result (see
-      // addReplayedAnswers).
+      // And the same for an answer given to a question with options: live it is the IDE's echo that puts
+      // that line there, and the transcript kept only the tool's result (see addReplayedAnswers).
       const withAnswers = replay ? addReplayedAnswers(withPrompt, event, now) : withPrompt
       // What the results changed goes into the turn's list on the way (see feed/changes.ts).
       return noteChanges(applyToolResults(withAnswers, blocks, now, replay), event, blocks)
@@ -2562,7 +2641,7 @@ const addReplayedPrompt = (
 
   // A transcript keeps no result of a turn, so a person's next message is where the turn before it ended -
   // and where its list of changed files goes (see closeChanges).
-  return push(closeChanges(state), (id) => ({
+  return push(closeChanges(closeRevivedAsk(state)), (id) => ({
     id,
     kind: 'user',
     time: formatClock(Number.isNaN(said) ? now : said),
@@ -2578,8 +2657,8 @@ const addReplayedPrompt = (
 /**
  * The options a question with options was closed with, out of a past conversation's replay.
  *
- * A live conversation puts this line into the feed itself, at the press of the card's button (see
- * sendAnswers in App.tsx) - the transcript keeps no message of the kind, only the tool's own result.
+ * In a live conversation this line is the IDE's echo of the answer (see answerAsk in SessionPermissions) -
+ * the transcript keeps no message of the kind, only the tool's own result.
  * Without it a conversation opened from the history had a hole exactly where a decision had been taken:
  * the question itself is not a row (see drawnInFeed), the answer was nowhere at all, and the agent
  * below simply carried on knowing something nobody on screen had told it.
@@ -2620,10 +2699,7 @@ const addReplayedAnswers = (
     id,
     kind: 'user',
     time: formatClock(Number.isNaN(said) ? now : said),
-    tokens: pairs.flatMap<UserToken>(([question, answer], index) => [
-      { kind: 'text', value: index === 0 ? question : `\n\n${question}`, echo: true },
-      { kind: 'text', value: `\n${answer}` },
-    ]),
+    tokens: askTokens(pairs.map(([question, answer]) => ({ question, answer }))),
     quotes: [],
     // The transcript's name for the line, so a search hit on it can be found in the feed (see rowOf).
     ...(event.uuid ? { uuid: event.uuid } : {}),
@@ -2711,7 +2787,9 @@ const applyToolResults = (
     // with and one the conversation was simply abandoned on (see revivedAsk).
     if (item.kind === 'ask') {
       if (item.answered || !results.some((candidate) => candidate.tool_use_id === item.id)) return item
-      return { ...item, answered: true }
+      // A revived one is closed by it as well: the process that asked may still be alive in a terminal, and an
+      // answer given there arrives as this result alone, with no message to close the card (see closeRevivedAsk).
+      return { ...item, answered: true, ...(item.reopened ? { historic: true } : {}) }
     }
 
     if (item.kind !== 'toolGroup') return item

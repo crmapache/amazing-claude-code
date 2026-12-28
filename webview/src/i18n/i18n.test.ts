@@ -108,6 +108,7 @@ const SHARED_WITH_ENGLISH: Record<string, Locale[]> = {
   'modes.plan.short': ['es', 'de', 'fr'],
   'modes.auto.label': ['es', 'pt-BR', 'de', 'fr'],
   'appearance.auto': ['de', 'fr'],
+  'appearance.conversation': ['fr'],
   'modes.auto.short': ['es', 'pt-BR', 'de', 'fr'],
   'modes.tags.danger': ['fr'],
   'selectors.effort': ['fr'],

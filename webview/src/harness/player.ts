@@ -24,6 +24,9 @@ import type { Scenario, ScenarioStep } from './types'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** How many steps of a jump go one after another before the browser gets a turn - see jumpTo. */
+const BREATH_STEPS = 20
+
 /**
  * The clock the panel reads while a frame is photographed.
  *
@@ -90,6 +93,9 @@ let lastSideRequest: { sessionId: string; id: string } | undefined
  */
 let streamSignature = ''
 let modelPicks = 0
+
+/** Whether a turn is running, as far as the scenario has played - what the echo of an answer says of itself. */
+let turnRuns = false
 
 /**
  * What a new tab starts on, as the IDE keeps it (see StartingChoice): the pins, the last pick and the
@@ -934,8 +940,8 @@ const answerToTerminal = (sessionId: string): void => {
 
 /**
  * Return to chat: the terminal is closed, its process ends, and the turn made there is played into the feed
- * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay with no cursor, so the mark over
- * the feed stays where it was.
+ * after what the feed held (see ClaudeSessionHub.replayTerminalTail) - a replay marked as a tail, so the mark
+ * over the feed stays where it was.
  */
 const answerFromTerminal = (sessionId: string): void => {
   const line = (event: unknown): void => {
@@ -954,7 +960,7 @@ const answerFromTerminal = (sessionId: string): void => {
       uuid: `t-${sessionId}-2`,
       message: { content: [{ type: 'text', text: 'Done in the terminal: both migrations applied, no drift left.' }] },
     })
-    window.__accReceive?.({ type: 'replayFinished', sessionId } as never)
+    window.__accReceive?.({ type: 'replayFinished', sessionId, tail: true } as never)
   }, 400)
 }
 
@@ -1380,6 +1386,11 @@ const PANEL_KEYS = ((): {
         closeTab: [[cmd, cap('W')]],
         reopenTab: [[cap('Shift'), cmd, cap('T')]],
         queue: [[alt, enter]],
+        // Unbound on a Mac: Option with an arrow is the caret's there (see plugin.xml).
+        previousPrompt: [],
+        nextPrompt: [],
+        firstPrompt: [],
+        toBottom: [],
         openPanel: [],
       },
       press: (event) => {
@@ -1402,6 +1413,10 @@ const PANEL_KEYS = ((): {
       closeTab: [[cap('Ctrl'), cap('F4')]],
       reopenTab: [[cap('Ctrl'), cap('Shift'), cap('T')]],
       queue: [[alt, enter]],
+      previousPrompt: [[alt, cap('', 'up')]],
+      nextPrompt: [[alt, cap('', 'down')]],
+      firstPrompt: [],
+      toBottom: [],
       openPanel: [],
     },
     press: (event) => {
@@ -1411,6 +1426,8 @@ const PANEL_KEYS = ((): {
       if (event.ctrlKey && event.shiftKey && event.code === 'KeyT') return 'reopenTab'
       if (event.ctrlKey && event.key === 'F4') return 'closeTab'
       if (event.altKey && event.key === 'Enter') return 'queue'
+      if (event.altKey && event.key === 'ArrowUp') return 'previousPrompt'
+      if (event.altKey && event.key === 'ArrowDown') return 'nextPrompt'
       return null
     },
   }
@@ -1793,6 +1810,7 @@ const listenToPanel = () => {
   // so without this the mark stayed dead after the pages ran out once, for the rest of the browser tab.
   earlierPages = 0
   lastSideRequest = undefined
+  turnRuns = false
   typedIntoFeed = []
   queues.clear()
   heldQueues.clear()
@@ -1892,6 +1910,17 @@ const listenToPanel = () => {
     }
 
     if (message?.type === 'setModel') answerModel(message)
+
+    // An answer to a question, echoed as the IDE echoes it: the panel draws nothing on the press (see
+    // sendAnswers in App.tsx), so without this the line would never appear here.
+    if (message?.type === 'askAnswer') {
+      window.__accReceive?.({
+        type: 'promptEcho',
+        sessionId: message.sessionId,
+        tokens: message.tokens,
+        steering: turnRuns,
+      })
+    }
 
     // The shell is the only one who can say what effort a conversation works at (see
     // ClaudeSessionHub.changeEffort), so here the harness plays that part: without the answer the chip
@@ -2196,12 +2225,18 @@ export class ScenarioPlayer {
       await this.dispatch(step, false)
     }
 
+    let played = 0
     for (let index = 0; index <= targetIndex; index += 1) {
       if (this.runId !== myRun) return
 
       for (const step of scenario.checkpoints[index]!.steps) {
         if (this.runId !== myRun) return
         await this.dispatch(step, false)
+
+        // Every event is drawn before the next one is handed over (see deliver), and fifty of those with
+        // nothing in between is what React takes for an endless loop - and it stops the panel there.
+        played += 1
+        if (played % BREATH_STEPS === 0) await sleep(0)
       }
     }
   }
@@ -2288,7 +2323,9 @@ export class ScenarioPlayer {
     if (step.kind === 'agent') {
       const event = step.event as { type?: string; model?: string; message?: { model?: string } }
       streamSignature = event.message?.model ?? (event.type === 'system' ? event.model : undefined) ?? streamSignature
+      turnRuns = event.type !== 'result'
     }
+    if (message.type === 'replayFinished') turnRuns = false
 
     // A strip a scenario puts up is the strip the harness mirrors from then on (see answerClosedTabs).
     if (message.type === 'sessions') mirrorStrip(message.sessions)

@@ -30,8 +30,8 @@ class ImagePreviewsTest {
 
     private fun ImagePreviews.Picture.base64(): String = Base64.getEncoder().encodeToString(bytes)
 
-    private fun line(uuid: String, vararg pictures: String): String =
-        """{"type":"user","uuid":"$uuid","parentUuid":"p","message":{"role":"user","content":[""" +
+    private fun line(uuid: String, vararg pictures: String, parent: String = "p"): String =
+        """{"type":"user","uuid":"$uuid","parentUuid":"$parent","message":{"role":"user","content":[""" +
             """{"type":"text","text":"[Image #1] look"}""" +
             pictures.joinToString("") { """,{"type":"image","source":{"type":"base64","media_type":"image/png","data":"$it"}}""" } +
             "]}}"
@@ -62,6 +62,47 @@ class ImagePreviewsTest {
 
             assertEquals(dot, ImagePreviews.ofTranscript(listOf(own, source), "u-1", 0)?.base64())
             assertNull(ImagePreviews.ofTranscript(listOf(own, source), "u-404", 0))
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    /** What the CLI writes for a person's own command sent with pictures: its tags, then what it expanded to. */
+    private fun commandLines(uuid: String, vararg pictures: String): List<String> = listOf(
+        """{"type":"user","uuid":"$uuid","message":{"role":"user","content":"<command-name>/deploy</command-name>"}}""",
+        """{"type":"user","uuid":"body","parentUuid":"$uuid","isMeta":true,"message":{"role":"user","content":[""" +
+            pictures.joinToString("") { """{"type":"image","source":{"type":"base64","media_type":"image/png","data":"$it"}},""" } +
+            """{"type":"text","text":"Deploy it."}]}}""",
+    )
+
+    @Test
+    fun `a command's picture is read out of the record it expanded to`() {
+        val second = Base64.getEncoder().encodeToString(png(3, 1))
+        val folder = Files.createTempDirectory("previews").toFile()
+        try {
+            val transcript = File(folder, "own.jsonl")
+            transcript.writeText((commandLines("u-1", dot, second) + line("u-2", dot)).joinToString("\n"))
+
+            assertEquals(dot, ImagePreviews.ofTranscript(listOf(transcript), "u-1", 0)?.base64())
+            assertEquals(second, ImagePreviews.ofTranscript(listOf(transcript), "u-1", 1)?.base64())
+            assertNull(ImagePreviews.ofTranscript(listOf(transcript), "u-1", 2))
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    /* The line below is asked only for what the message expanded to: anybody else's picture is not its own. */
+    @Test
+    fun `a message without a picture does not take the one below it`() {
+        val folder = Files.createTempDirectory("previews").toFile()
+        try {
+            val transcript = File(folder, "own.jsonl")
+            val below = listOf(line("u-2", dot, parent = "u-1"), commandLines("u-2", dot).last())
+
+            for (next in below) {
+                transcript.writeText(line("u-1") + "\n" + next)
+                assertNull(ImagePreviews.ofTranscript(listOf(transcript), "u-1", 0), next)
+            }
         } finally {
             folder.deleteRecursively()
         }

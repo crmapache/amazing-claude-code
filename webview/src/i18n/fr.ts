@@ -177,6 +177,9 @@ export const fr: Dict = {
     ownFontSub: 'Le panneau seul - l’éditeur et le terminal restent tels quels',
     ownFontChosen: (font) => `${font}, dans le panneau seul`,
     fontsNote: 'Polices à chasse fixe de cet ordinateur. Le panneau est composé comme un terminal, pour que le code et les tableaux gardent leurs colonnes.',
+    conversation: 'CONVERSATION',
+    timeline: 'Afficher la frise de la conversation',
+    timelineHint: 'Un point pour chacun de vos messages, à gauche du fil',
   },
 
   restoreTabs: {
@@ -761,7 +764,7 @@ export const fr: Dict = {
   keys: {
     note: "Les touches marchent tant que le focus est dans le volet. Celles des onglets sont celles qui changent et ferment les onglets de l'éditeur dans le keymap de ton IDE.",
     notSet: 'Non défini',
-    keymapNote: "Les touches des onglets, la file et l'ouverture du volet sont des actions de l'IDE - réassigne-les dans Settings | Keymap.",
+    keymapNote: "Les touches des onglets, la file, vos messages et l'ouverture du volet sont des actions de l'IDE - réassigne-les dans Settings | Keymap.",
     openKeymap: 'Modifier dans Keymap',
     groups: { tabs: 'Onglets', message: 'Champ du message', agent: 'Agent', panel: 'Volet' },
     rows: {
@@ -798,6 +801,11 @@ export const fr: Dict = {
       forkWhen: 'avec du texte sélectionné dans le fil',
       terminal: 'Continuer dans le terminal',
       terminalWhen: 'une action de l’IDE, sans touche tant que vous n’en attribuez pas',
+      previousPrompt: 'Votre message précédent',
+      nextPrompt: 'Votre message suivant',
+      firstPrompt: 'Votre premier message',
+      firstPromptWhen: 'parmi ceux déjà chargés',
+      toBottom: 'Bas de la conversation',
     },
   },
 
@@ -1176,6 +1184,10 @@ export const fr: Dict = {
       cancel: 'Ne pas reprendre',
     },
     jumpToLatest: 'Aller au plus récent',
+    timeline: 'Frise de la conversation',
+    timelineEarlier: 'Messages précédents',
+    timelineLater: 'Messages suivants',
+    timelineLoading: 'Chargement…',
     copyBlock: 'Copier ce bloc',
     copyReply: 'Copier toute la réponse',
     moreActions: 'Plus',

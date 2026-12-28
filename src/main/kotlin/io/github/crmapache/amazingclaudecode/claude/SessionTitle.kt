@@ -52,8 +52,10 @@ internal object SessionTitle {
      *
      * A command is described by its own name rather than sent as typed: written out as a phrase it reads
      * to the model as a subject ("the /code-review command") instead of a line it may copy back verbatim,
-     * slash and all - and it clears the length below, which a short "/cp" on its own would not. A command
-     * with arguments already says what is going on in words ("/fix REVIEW-v1.md"), so it travels as it is.
+     * slash and all - and it clears the length below, which a short "/cp" on its own would not. Its
+     * arguments follow the phrase ("the /fix command: REVIEW-v1.md"), and never the command as typed: asked
+     * to persist the name, the CLI answers a description that begins with a slash with no name at all, at
+     * once and without an error (measured on 2.1.357).
      */
     fun describe(text: String): String? {
         val description = text.trim()
@@ -104,6 +106,8 @@ internal object SessionTitle {
         if (name.isEmpty() || name in HOUSEKEEPING) return null
 
         val argument = text.drop(name.length + 1).trim()
-        return if (argument.isEmpty()) "the /$name command" else text.take(SAMPLE_LENGTH)
+        val phrase = if (argument.isEmpty()) "the /$name command" else "the /$name command: $argument"
+
+        return phrase.take(SAMPLE_LENGTH)
     }
 }

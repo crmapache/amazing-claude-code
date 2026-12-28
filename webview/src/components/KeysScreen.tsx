@@ -40,8 +40,8 @@ interface KeysScreenProps {
  * in a panel that already stopped the agent on Escape, switched modes on Shift+Tab, searched on Cmd+F and
  * answered questions by digit. A key nobody knows about is a mouse click by another name.
  *
- * Two kinds of key stand here, and the screen does not hide the difference. The tab keys and Queue are
- * the IDE's actions (see PanelKeys.kt): they are drawn as the IDE says they are bound right now, and the
+ * Two kinds of key stand here, and the screen does not hide the difference. The tab keys, Queue and the walk
+ * over one's own messages are the IDE's actions (see PanelKeys.kt): they are drawn as the IDE says they are bound right now, and the
  * button at the foot changes them in Keymap. The rest the page listens for itself - fixed, the way a
  * terminal's are, and drawn from the same rules the field uses (see sendKey.ts).
  */
@@ -96,6 +96,10 @@ export const KeysScreen = ({ keys, sendKey, voice, onOpenKeymap }: KeysScreenPro
       title: w.groups.panel,
       rows: [
         { label: w.rows.search, chords: [chord(['mod'], key('F'))] },
+        { label: w.rows.previousPrompt, strokes: ide('previousPrompt') },
+        { label: w.rows.nextPrompt, strokes: ide('nextPrompt') },
+        { label: w.rows.firstPrompt, when: w.rows.firstPromptWhen, strokes: ide('firstPrompt') },
+        { label: w.rows.toBottom, strokes: ide('toBottom') },
         { label: w.rows.terminal, when: w.rows.terminalWhen, strokes: ide('terminal') },
         { label: w.rows.fork, when: w.rows.forkWhen, chords: [chord(['alt'], key('B'))] },
         // The dictation keys only when bound: unbound they are a setting of the voice screen, not a key.

@@ -37,6 +37,21 @@ class ClaudePreferencesTest : BasePlatformTestCase() {
         assertEquals("", ClaudePreferences.fontFamily)
     }
 
+    /** The strip narrows every card, so nobody gets it without asking - and switching it off leaves nothing behind. */
+    fun testTheTimelineIsOffUntilSwitchedOn() {
+        val stored = PropertiesComponent.getInstance()
+        stored.unsetValue("acc.timeline")
+        assertFalse(ClaudePreferences.timeline)
+
+        ClaudePreferences.timeline = true
+        assertTrue(ClaudePreferences.timeline)
+        assertTrue(ClaudePreferences.snapshot().timeline)
+
+        ClaudePreferences.timeline = false
+        assertFalse(ClaudePreferences.timeline)
+        assertNull(stored.getValue("acc.timeline"))
+    }
+
     fun testSnapshotKeepsWhatWasWritten() {
         ClaudePreferences.mode = "acceptEdits"
         ClaudePreferences.composerLayout = "right"

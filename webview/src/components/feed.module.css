@@ -39,6 +39,15 @@
   position: relative;
 }
 
+/*
+ * The room for the timeline: its strip, wider than the gutter it takes the place of. Kept from the moment the
+ * feed is empty, so that the first message and the first dot move nothing. The rows alone make way - the pinned
+ * strip, which takes the same gutter, stays as wide as it was.
+ */
+.withTimeline {
+  --acc-timeline-gutter: 40px;
+}
+
 .feed {
   flex: 1 1 0;
   min-width: 0;
@@ -253,7 +262,7 @@
 }
 
 .row {
-  padding: 0 var(--acc-feed-gutter, 16px);
+  padding: 0 var(--acc-feed-gutter, 16px) 0 var(--acc-timeline-gutter, var(--acc-feed-gutter, 16px));
 }
 
 /*
@@ -3202,7 +3211,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 4px 16px 0;
+  padding: 4px 16px 0 var(--acc-timeline-gutter, 16px);
 }
 
 /* The shimmer runs over the letters themselves: the gradient is wider than the line and travels slowly

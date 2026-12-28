@@ -4,7 +4,7 @@ import type { CardState } from '../../hooks/useCardState'
 import { answersOf, askReply } from '../../feed/askDraft'
 import type { PanelState } from '../../feed/panelState'
 import { agentLabel, askerOf, awaiting } from '../../feed/streamStatus'
-import type { AskItem, AskQuestion, FeedItem, PermItem, PlanItem, TextItem } from '../../feed/types'
+import type { AskItem, AskQuestion, FeedItem, PermItem, PlanItem, TextItem, UserToken } from '../../feed/types'
 import { useT } from '../../i18n'
 import {
   canMoveOn,
@@ -36,7 +36,7 @@ interface DecisionProps {
   onAnswers: (next: (held: Record<string, PhoneAsk>) => Record<string, PhoneAsk>) => void
   onDecide: (id: string, decision: 'once' | 'deny') => void
   onPlan: (id: string, decision: 'approve' | 'keepPlanning') => void
-  onAsk: (id: string, answers: Record<string, string>, text: string) => void
+  onAsk: (id: string, answers: Record<string, string>, text: string, tokens: UserToken[]) => void
   /**
    * Close the question without picking anything: the person will say it in the conversation. The desk's
    * cross over the same card, with the same word to the agent (see SessionPermissions.dismissAsk).
@@ -128,7 +128,7 @@ export const Decision = ({
 
     const reply = askReply(answersOf(item.questions, next.draft))
     cards.answerAsk(item.id)
-    onAsk(item.id, reply.answers, reply.text)
+    onAsk(item.id, reply.answers, reply.text, reply.tokens)
   }
 
   const openOwnAnswer = (item: AskItem, one: AskQuestion) => {
