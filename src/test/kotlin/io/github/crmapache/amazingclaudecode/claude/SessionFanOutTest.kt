@@ -364,6 +364,26 @@ class SessionFanOutTest : BasePlatformTestCase() {
         assertEquals(last, hub.lastSeq("long-turn"))
     }
 
+    /** Work an agent kept open began before the turn its report raised: the phone is told the two moments apart. */
+    fun testAPhoneIsToldWhenTheWorkBeganApartFromTheTurn() {
+        val hub = hub()
+        status(hub, "agent-turn", SessionSnapshot.STATUS_RUNNING)
+        val began = hub.snapshotOf("agent-turn").changedAt
+        hub.onAgentLine("agent-turn", """{"type":"system","subtype":"task_started","task_id":"a1"}""")
+        status(hub, "agent-turn", SessionSnapshot.STATUS_IDLE)
+        // The two moments are compared below, and the clock may not have moved between them.
+        while (System.currentTimeMillis() == began) Thread.sleep(1)
+        status(hub, "agent-turn", SessionSnapshot.STATUS_RUNNING)
+        val since = hub.snapshotOf("agent-turn").changedAt
+        repeat(5) { hub.broadcast("agent-turn", said("agent-turn")) }
+
+        val finished = joinMidTurn("agent-turn", Recorder("phone-agent-turn"))
+
+        assertTrue("$began $since", began < since)
+        assertTrue(finished, finished.contains("\"runningSince\":$since"))
+        assertTrue(finished, finished.contains("\"workingSince\":$began"))
+    }
+
     /**
      * The turn ends after the phone's restore was put together and before it went: what ended it reached the phone
      * ahead of the restore and was wiped by it, and the restore says the turn runs. Nothing more was coming to put
@@ -407,6 +427,24 @@ class SessionFanOutTest : BasePlatformTestCase() {
         assertEquals(restores.toString(), 2, restores.size)
         assertFalse(restores.first().toString(), restores.first().any { it.contains("\"state\":\"running\"") })
         assertTrue(restores.last().toString(), restores.last().any { it.contains("\"state\":\"running\"") })
+    }
+
+    /**
+     * One turn ended and the next began in that moment, as with a message waiting in the queue: running still, but not
+     * the same turn.
+     */
+    fun testATurnReplacedByTheNextWhileItsRestoreWasHandedOverIsNotShownInItsPlace() {
+        val hub = hub()
+        status(hub, "next-turn", SessionSnapshot.STATUS_RUNNING)
+        repeat(10) { hub.broadcast("next-turn", said("next-turn")) }
+
+        val restores = restoresWhen("next-turn", maxEntries = 1) {
+            status(hub, "next-turn", SessionSnapshot.STATUS_IDLE)
+            status(hub, "next-turn", SessionSnapshot.STATUS_RUNNING)
+        }
+
+        assertEquals(restores.toString(), 2, restores.size)
+        assertTrue(restores.last().toString(), restores.last().last().contains("\"runningSeq\":${hub.lastSeq("next-turn")}"))
     }
 
     /**

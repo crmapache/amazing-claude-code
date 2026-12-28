@@ -598,7 +598,7 @@ cd webview && pnpm vite -c vite.mobile.config.ts   # телефонный кли
 
 Телефону отдаётся конец разговора (`CatchUp.tailOf`), и у длинного хода запись, которая его открыла
 (`status: running` или `promptEcho`), оказывалась перед обрезкой - или уже выпадала из журнала. Телефон
-собирал разговор в покое: ни строки «En marcha · X» со Stop над полем, ни «Claude is thinking · X» под
+собирал разговор в покое: ни строки «Running · X» со Stop над полем, ни «Claude is thinking · X» под
 ответом, хотя агент работал. Обе строки читают одно и то же `status === 'running'`.
 
 - **IDE называет ход рядом с записями, а не записью** (`restoreFinished`: `runningSeq`, `runningSince`,
