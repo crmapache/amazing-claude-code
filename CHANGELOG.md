@@ -9,6 +9,24 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.80] - 2026-12-28
+
+- Added: a button on the commit message field writes the message for you. Claude Code reads the changes ticked in the Commit window and words the message the way the repository's last ten commits are worded: their language, their prefixes, how much they say. Only what the commit will contain is sent, so from a partly ticked file only the ticked lines go. The new message replaces the one in the field, and undo brings the old one back; press the button again while it writes to stop it. Nothing is committed. It is a short run of its own on Sonnet, on the account you have chosen, and it costs your open conversations no context. The button has no key by default; you can give it one in Settings | Keymap.
+- Added: a timeline of the conversation, for finding what you asked an hour ago. It is a column of dots to the left of the feed, one for each message you sent. The dot of the message you are reading is larger and carries its number, and a gold dot means that something in that exchange is pinned. Rest the pointer on the dots to see your messages as a list, click one to go to it, or turn the wheel over them to go message by message. It takes a little width from the feed, so it is off until you turn it on: Settings, Appearance, "Show conversation timeline". The phone does not have it.
+- Added: keys for going to your previous and next message, with the timeline or without it. On Windows and Linux they are Alt+Up and Alt+Down while the focus is in the panel. On a Mac those keys move the caret in the message field, so there the two have no key until you give them one in Settings | Keymap. Two more actions there, with no key anywhere, go to your first loaded message and to the bottom of the conversation.
+- Fixed: a long message waiting in the queue could hang the tab. It never reached the agent, the tab went on showing that it was working, and neither Stop nor Force stop helped. The panel could not read what Claude Code was saying while it was still handing your message over, and when both had a lot to say, each waited for the other. On Windows a message of a few thousand characters could be enough; on macOS and Linux it took a much longer one, or a picture. Reading and writing no longer wait for each other, and Stop does not wait for them either.
+- Fixed: a message could be lost without a word if it was sent just as the panel was restarting Claude Code, for example after you added an MCP server. The tab then stayed busy with nothing going on in it. Now the panel says that Claude did not take the message and asks you to send it again, and the tab is free.
+- Fixed: a slash command sent with a picture was not carried out. It reached the agent as plain text, and the agent often answered that it had no such skill. Claude Code recognizes a command only when its text comes last in the message, and the panel put the pictures after it.
+- Fixed: a question left unanswered did not come back after a restart of the IDE if Claude had changed a file in the same turn, so there was nothing to answer it with. The list of changed files took the last place in the feed, and the panel decided that the conversation had moved on.
+- Fixed: your answer to a question was not shown on every screen. Given on the phone, it appeared neither there nor at the desk, and one given at the desk was gone after the panel reloaded. Now every screen shows it, and it stays.
+- Fixed: a question that had come back after a restart could be answered twice, once at the desk and once on the phone, because answering it on one screen left it open on the other. If you wrote a message instead of answering, the question stayed open through the whole next turn. Now an answer, the cross or a new message closes it everywhere.
+- Fixed: a conversation started with a slash command and some text after it, such as "/fix REVIEW.md", did not get its name. The tab kept a rough one, and after it was opened again it was named after whatever message came next.
+- Fixed: on the MCP screen, servers stayed on "connecting…" although they were already working. Claude Code calls every server that while it starts and does not report when it changes, and the panel asked only once. Now it goes on asking until they settle.
+- Fixed: reconnecting an MCP server that does not respond ended with "timed out", because the panel stopped waiting before Claude Code did. Now you see the reason Claude Code gives, and the list is updated. If the tab is closed or goes to sleep meanwhile, the button no longer stays on "Reconnecting…".
+- Fixed: after a conversation came back from the terminal to the chat, the messages above the loaded part could no longer be reached. The panel took the part it had loaded for the whole conversation.
+- Fixed: with the out-of-process mode of the IDE's built-in browser turned off, the panel was drawn over tool windows in Undock mode and hid part of them.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
 ## [0.13.79] - 2026-12-22
 
 - Fixed: answering or writing from a phone into a tab that had been closed at the desk opened a new conversation, one that began with your answer and knew nothing about the question. A phone that was offline while the tab was closed went on showing it with the question still open. Now that chat is cleared on the phone when it reconnects, and nothing sent to a closed tab opens a new one: a message stays on the phone as "Not delivered" with Retry.
@@ -1251,7 +1269,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.80...HEAD
+[0.13.80]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...0.13.80
 [0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79
 [0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
 [0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
