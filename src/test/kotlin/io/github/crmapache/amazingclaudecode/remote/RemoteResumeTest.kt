@@ -73,7 +73,7 @@ class RemoteResumeTest : BasePlatformTestCase() {
         }
         agent.sessionInit(address, offer)
 
-        val frame = agent.outbox.drain { null }.singleOrNull()?.frame ?: return null
+        val frame = agent.outbox.drain({ null }).singleOrNull()?.frame ?: return null
         val body = Frame.parse(frame, frame.size).body.toString(Charsets.UTF_8)
         return Json.parseToJsonElement(body).jsonObject["k"]?.jsonPrimitive?.content
     }
