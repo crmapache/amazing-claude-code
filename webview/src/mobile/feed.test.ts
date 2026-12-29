@@ -6,7 +6,7 @@ import { contextOf } from '../feed/build'
 import { streamStatus } from '../feed/streamStatus'
 import type { CardState } from '../hooks/useCardState'
 import { RemoteClock } from './clock'
-import { applyMessage, emptyFeed, feedTicks, restoreOverdue, RESTORE_PATIENCE_MS, settleRestore, tickFeed } from './feed'
+import { applyMessage, askedFeed, emptyFeed, feedTicks, restoreOverdue, RESTORE_PATIENCE_MS, resumeSeq, settleRestore, tickFeed } from './feed'
 
 /** Nothing expanded and nothing answered - the little of a card's state that streamStatus reads. */
 const emptyCards: CardState = {
@@ -918,6 +918,266 @@ describe('the phone building a conversation', () => {
 
       expect(feedTicks(idle)).toBe(false)
       expect(tickFeed(idle, THERE + 9000)).toBe(idle)
+    })
+  })
+
+  /**
+   * A phone handed the end of a long turn - the entry that opened it left behind the cut. It drew the
+   * conversation at rest: no Stop over the field, no time under the answer, while the agent worked on.
+   * The IDE names the opening beside the entries (see RunningTurn), and the turn is put back where that
+   * opening stands.
+   */
+  describe('a turn under way whose opening was cut off', () => {
+    const THERE = 1_700_000_000_000
+    const MINUTE = 60_000
+
+    const echo = (seq: number, at: number, steering?: boolean): ShellMessage =>
+      message({
+        type: 'promptEcho',
+        sessionId: 'main',
+        tokens: [{ kind: 'text', value: 'go on' }],
+        ...(steering ? { steering: true } : {}),
+        seq,
+        at,
+      })
+
+    const status = (state: 'running' | 'idle', seq: number, at: number): ShellMessage =>
+      message({ type: 'status', sessionId: 'main', state, seq, at })
+
+    const said = (seq: number, at: number): ShellMessage =>
+      message({
+        type: 'agent',
+        sessionId: 'main',
+        event: { type: 'assistant', message: { content: [{ type: 'text', text: 'working' }] } },
+        seq,
+        at,
+      })
+
+    const restore = (
+      entries: ShellMessage[],
+      close: Record<string, unknown>,
+      truncated = true,
+    ) =>
+      [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0, truncated }),
+        ...entries,
+        message({ type: 'restoreFinished', sessionId: 'main', ...close }),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), emptyFeed())
+
+    it('comes up running, counted from the opening and from the start of the work', () => {
+      const feed = restore([said(50, THERE - MINUTE), said(51, THERE)], {
+        upTo: 51,
+        runningSeq: 10,
+        runningSince: THERE - 5 * MINUTE,
+        workingSince: THERE - 30 * MINUTE,
+      })
+
+      expect(feed.state.status).toBe('running')
+      expect(feed.state.turnStartedAt).toBe(THERE - 5 * MINUTE)
+      expect(feed.state.stintStartedAt).toBe(THERE - 30 * MINUTE)
+      expect(feedTicks(feed)).toBe(true)
+      expect(streamStatus(en, feed.state, emptyCards, THERE)).toContain(en.stream.thinking)
+      // Told beside the entries, not as one of them: nothing on screen and nothing in the numbers.
+      expect(feed.seq).toBe(51)
+      expect(feed.lastHeld).toBe(51)
+      expect(feed.state.items.some((item) => item.kind === 'user')).toBe(false)
+    })
+
+    /** A message written into the turn repeats its `running` - which is not where the turn began. */
+    it('keeps the turn opening when a message written into it is in the tail', () => {
+      const feed = restore([said(50, THERE - 2 * MINUTE), echo(51, THERE - MINUTE, true), status('running', 52, THERE - MINUTE)], {
+        upTo: 52,
+        runningSeq: 10,
+        runningSince: THERE - 5 * MINUTE,
+      })
+
+      expect(feed.state.status).toBe('running')
+      expect(feed.state.turnStartedAt).toBe(THERE - 5 * MINUTE)
+    })
+
+    /**
+     * A request that raised background agents: its turn ended, the cards keeping the work open are behind
+     * the cut, and an agent's report started the turn now running. The turn counts from that report; the
+     * work, from the request.
+     */
+    it('counts the work from its start across a turn an agent raised', () => {
+      const feed = restore([said(50, THERE - 12 * MINUTE), status('idle', 51, THERE - 10 * MINUTE), status('running', 52, THERE - 5 * MINUTE)], {
+        upTo: 52,
+        runningSeq: 52,
+        runningSince: THERE - 5 * MINUTE,
+        workingSince: THERE - 30 * MINUTE,
+      })
+
+      expect(feed.state.turnStartedAt).toBe(THERE - 5 * MINUTE)
+      expect(feed.state.stintStartedAt).toBe(THERE - 30 * MINUTE)
+    })
+
+    /** A new request is a new count, whatever the work before it left running. */
+    it('does not count the work from before a request in the tail', () => {
+      const feed = restore([said(50, THERE - 12 * MINUTE), echo(51, THERE - 2 * MINUTE), status('running', 52, THERE - 2 * MINUTE)], {
+        upTo: 52,
+        runningSeq: 52,
+        runningSince: THERE - 2 * MINUTE,
+        workingSince: THERE - 30 * MINUTE,
+      })
+
+      expect(feed.state.turnStartedAt).toBe(THERE - 2 * MINUTE)
+      expect(feed.state.stintStartedAt).toBe(THERE - 2 * MINUTE)
+    })
+
+    /** The end written after the opening is in the tail - it wins, and no Stop comes back. */
+    it('lets the end of the turn in the tail stand', () => {
+      const feed = restore([said(50, THERE - MINUTE), status('idle', 51, THERE)], {
+        upTo: 51,
+        runningSeq: 10,
+        runningSince: THERE - 5 * MINUTE,
+      })
+
+      expect(feed.state.status).toBe('idle')
+      expect(feed.state.turnStartedAt).toBeUndefined()
+    })
+
+    /** The agent's own result closes the turn as well, ahead of the `idle` that follows it. */
+    it('lets the result of the turn in the tail end it', () => {
+      const result = message({
+        type: 'agent',
+        sessionId: 'main',
+        event: { type: 'result', subtype: 'success', result: 'Done.', num_turns: 3, duration_ms: 1000 },
+        seq: 51,
+        at: THERE,
+      })
+      const feed = restore([said(50, THERE - MINUTE), result], {
+        upTo: 51,
+        runningSeq: 10,
+        runningSince: THERE - 5 * MINUTE,
+      })
+
+      expect(feed.state.status).toBe('idle')
+      expect(feed.state.turnStartedAt).toBeUndefined()
+    })
+
+    it('ignores a turn named on a restore that was not cut', () => {
+      const feed = restore([said(50, THERE)], { upTo: 50, runningSeq: 10, runningSince: THERE - MINUTE }, false)
+
+      expect(feed.state.status).not.toBe('running')
+    })
+
+    it('ignores an opening numbered past the end it closes', () => {
+      const feed = restore([said(50, THERE)], { upTo: 50, runningSeq: 60, runningSince: THERE - MINUTE })
+
+      expect(feed.state.status).not.toBe('running')
+    })
+
+    /**
+     * And the next ask does not continue from that feed's number: continued, it would be handed an end that is
+     * not cut, and no word of the turn with it. It starts over - and a restore that hears its close goes back
+     * to continuing from where it is.
+     */
+    it('starts over on the next ask after a restore cut short that missed its close', () => {
+      const started = [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0, truncated: true }),
+        said(50, THERE),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), emptyFeed())
+      const settled = settleRestore(started, THERE + RESTORE_PATIENCE_MS + 1)
+      const live = applyMessage(settled, said(51, THERE + RESTORE_PATIENCE_MS + 2), THERE + RESTORE_PATIENCE_MS + 2)
+      const late = applyMessage(
+        live,
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 50 }),
+        THERE + RESTORE_PATIENCE_MS + 3,
+      )
+
+      expect(resumeSeq(late)).toBe(0)
+
+      // The ask from nothing brings a restore cut short again, and this time its close arrives.
+      const again = [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0, truncated: true }),
+        said(60, THERE),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 60, runningSeq: 10, runningSince: THERE - MINUTE }),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), late)
+      expect(again.state.status).toBe('running')
+      expect(resumeSeq(again)).toBe(60)
+    })
+
+    /**
+     * Back to a conversation whose earlier restore is still being handed out: what is left of it comes
+     * first. Applied as live traffic it built a feed at rest under that restore's number, and a restore
+     * lost on the way left a feed the next ask continued instead of starting over.
+     */
+    it('waits for the restore it asked for, past what is left of an older one', () => {
+      const asked = askedFeed()
+      const leftOver = [
+        said(525, THERE),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 530, runningSeq: 10, runningSince: THERE - MINUTE }),
+        message({ type: 'restoreStarted', sessionId: 'main', from: 469, truncated: false }),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), asked)
+
+      expect(leftOver).toBe(asked)
+      expect(resumeSeq(leftOver)).toBe(0)
+
+      const restored = [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0, truncated: true }),
+        said(600, THERE),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 600, runningSeq: 10, runningSince: THERE - MINUTE }),
+        said(601, THERE),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), leftOver)
+
+      expect(restored.awaitingRestore).toBe(false)
+      expect(restored.state.status).toBe('running')
+      expect(restored.seq).toBe(601)
+    })
+
+    /** A message with no number still applies, but is no restore: the screen goes on asking for one. */
+    it('keeps waiting when a message with no number arrives before the restore', () => {
+      const waiting = [
+        said(525, THERE),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 530 }),
+        message({ type: 'effort', sessionId: 'main', effort: 'high' }),
+        message({ type: 'streamingText', sessionId: 'main', text: 'working', thinking: '' }),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), askedFeed())
+
+      expect(waiting.awaitingRestore).toBe(true)
+      expect(waiting.loaded).toBe(false)
+      expect(waiting.seq).toBe(0)
+      expect(waiting.lastHeld).toBeUndefined()
+      expect(resumeSeq(waiting)).toBe(0)
+      expect(waiting.state.effort).toBe('high')
+      expect(applyMessage(waiting, said(531, THERE), THERE)).toBe(waiting)
+    })
+
+    it('keeps waiting for the restore it asked for across a reset of the conversation', () => {
+      const reset = applyMessage(askedFeed(), message({ type: 'sessionReset', sessionId: 'main' }), THERE)
+      expect(reset.awaitingRestore).toBe(true)
+      expect(reset.loaded).toBe(false)
+
+      const finished = [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0 }),
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 0 }),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), reset)
+      expect(finished.awaitingRestore).toBe(false)
+      expect(finished.loaded).toBe(true)
+    })
+
+    it('continues from its number after a restore that was not cut', () => {
+      const feed = restore([said(50, THERE)], { upTo: 50 }, false)
+
+      expect(resumeSeq(feed)).toBe(50)
+    })
+
+    /** A closing half that comes after the silence settled the restore finds a feed live entries moved on. */
+    it('does not reopen a turn on a closing half that came late', () => {
+      const started = [
+        message({ type: 'restoreStarted', sessionId: 'main', from: 0, truncated: true }),
+        said(50, THERE),
+      ].reduce((feed, one) => applyMessage(feed, one, THERE), emptyFeed())
+      const settled = settleRestore(started, THERE + RESTORE_PATIENCE_MS + 1)
+
+      const late = applyMessage(
+        settled,
+        message({ type: 'restoreFinished', sessionId: 'main', upTo: 50, runningSeq: 10, runningSince: THERE - MINUTE }),
+        THERE + RESTORE_PATIENCE_MS + 2,
+      )
+
+      expect(late.state.status).not.toBe('running')
     })
   })
 })
