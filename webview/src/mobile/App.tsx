@@ -2291,6 +2291,10 @@ export const App = () => {
           offer={scanned.current}
           onPaired={(agent: PairedAgent) => {
             scanned.current = null
+            // A line already up to this IDE stands on the pairing just replaced, and would go on knocking
+            // with it: it goes, and the effect above dials a new one.
+            links.current[agent.agentId]?.close()
+            delete links.current[agent.agentId]
             setAgents((current) => [...current.filter((one) => one.agentId !== agent.agentId), agent])
             setScreen({ at: 'sessions' })
           }}
