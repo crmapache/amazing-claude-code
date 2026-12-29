@@ -1450,7 +1450,21 @@ type ShellMessageBody =
    * than showing a stump in silence.
    */
   | { type: 'restoreStarted'; sessionId: string; from: number; truncated?: boolean }
-  | { type: 'restoreFinished'; sessionId: string; upTo: number }
+  /**
+   * The close of that handover. The three optional fields come to a phone handed only the end of a turn
+   * still under way, whose opening may lie before that end (see RunningTurn in mobile/feed.ts):
+   * `runningSeq` names the journal entry that opened the turn - a reference, not this message's number -
+   * `runningSince` is its moment and `workingSince` the moment the work asked for began, both by the
+   * IDE's clock.
+   */
+  | {
+      type: 'restoreFinished'
+      sessionId: string
+      upTo: number
+      runningSeq?: number
+      runningSince?: number
+      workingSince?: number
+    }
   /**
    * The answer being printed at this very moment, as far as it has got. The deltas it is made of are
    * not kept in the journal (they are superseded by the finished block a moment later), so a client
@@ -2634,8 +2648,18 @@ export type WebviewMessage =
    *
    * `text` is the same answer as ordinary text, in case there is nobody left waiting for it (the
    * conversation has been restarted since): then it travels as the next message.
+   *
+   * `tokens` are the pieces the feed draws the answer from. No screen draws it on the press, the one it was
+   * given on included: it comes back to all of them as a promptEcho, and only if the answer was taken.
    */
-  | { type: 'askAnswer'; sessionId: string; id: string; answers: Record<string, string>; text: string }
+  | {
+      type: 'askAnswer'
+      sessionId: string
+      id: string
+      answers: Record<string, string>
+      text: string
+      tokens?: unknown
+    }
   /**
    * The question was closed without an option being picked: the person will answer in their own words
    * in the input field. The agent gets a refusal of its call - silence would leave the turn standing on

@@ -254,6 +254,64 @@ class SessionSnapshotTest {
 
     private fun status(state: String): String = """{"type":"status","sessionId":"main","state":"$state"}"""
 
+    /**
+     * The entry that opened the turn, which a phone handed only the end of a long one is told about (see
+     * SessionSnapshot.runningSeq). A `running` repeated by a message written into the turn is not an opening.
+     */
+    @Test
+    fun `the running entry is kept until the turn ends or the process dies`() {
+        val first = SessionSnapshots.apply(SessionSnapshot(), status("running"), at = 100, seq = 7)
+        val repeated = SessionSnapshots.apply(first, status("running"), at = 200, seq = 9)
+        assertEquals(7L, first.runningSeq)
+        assertEquals(7L, repeated.runningSeq)
+        assertEquals(100L, repeated.changedAt)
+
+        val idle = SessionSnapshots.apply(repeated, status("idle"), at = 300, seq = 10)
+        assertEquals(0L, idle.runningSeq)
+
+        val next = SessionSnapshots.apply(idle, status("running"), at = 300, seq = 11)
+        assertEquals(11L, next.runningSeq)
+
+        val exited = SessionSnapshots.apply(next, """{"type":"processExited","sessionId":"main","exitCode":1}""", at = 400, seq = 12)
+        assertEquals(0L, exited.runningSeq)
+    }
+
+    private fun echo(steering: Boolean = false): String =
+        """{"type":"promptEcho","sessionId":"main","tokens":[]${if (steering) ""","steering":true""" else ""}}"""
+
+    private fun agentStarted(id: String): String =
+        """{"type":"agent","sessionId":"main","event":{"type":"system","subtype":"task_started","task_id":"$id"}}"""
+
+    /**
+     * A new request is new work, though the agents of the one before it are still out: the panel starts its
+     * count over at the request, and a phone handed a tail without it was counting from the request before.
+     */
+    @Test
+    fun `a new request starts the work over while earlier agents are still out`() {
+        val asked = at(
+            100L to status("running"),
+            110L to agentStarted("a1"),
+            200L to status("idle"),
+            500L to echo(),
+            510L to status("running"),
+        )
+        assertEquals(500L, asked.workSince)
+    }
+
+    /** With nothing left running, a request begins the work with the turn it opens, as before. */
+    @Test
+    fun `a request on a conversation at rest is counted from its turn`() {
+        val asked = at(100L to status("running"), 200L to status("idle"), 500L to echo(), 510L to status("running"))
+        assertEquals(510L, asked.workSince)
+    }
+
+    /** A message written into a running turn is part of that turn's work, not new work. */
+    @Test
+    fun `a message written into a turn does not start the work over`() {
+        val said = at(100L to status("running"), 300L to echo(steering = true), 300L to status("running"))
+        assertEquals(100L, said.workSince)
+    }
+
     @Test
     fun `a turn on its own is work from its start to its end`() {
         val running = at(100L to status("running"))
