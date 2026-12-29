@@ -211,7 +211,7 @@ internal class WebviewHost(
     /**
      * Messages that have not yet travelled into the page: both those accumulated before it was ready
      * (otherwise the agent's first events fly into nothing - the receiver is not declared yet) and those
-     * gathered into a batch since the last trip (see [FLUSH_DELAY_MS]).
+     * gathered into a batch over the last frame.
      */
     private val outbox = ArrayDeque<String>()
     private var pageReady = false
