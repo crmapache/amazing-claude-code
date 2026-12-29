@@ -14,10 +14,10 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * The panel's own "carry on" through the real hub, with a live process under the tab.
  *
- * The process is a stand-in for the CLI that stays up and reads what it is sent (see [fakeCli]); what the CLI
- * would say back is fed to the conversation by hand, line by line, the way its stream delivers it. What is
- * checked is what every client is told: the messages that went into the conversation, in which order, and the
- * plan for after a limit.
+ * The process is a stand-in for the CLI that stays up and reads what it is sent (see
+ * [FakeAgentProcess.LISTENING_CLI]); what the CLI would say back is fed to the conversation by hand, line by line,
+ * the way its stream delivers it. What is checked is what every client is told: the messages that went into the
+ * conversation, in which order, and the plan for after a limit.
  */
 class CarryOnFlowTest : BasePlatformTestCase() {
 
@@ -44,7 +44,7 @@ class CarryOnFlowTest : BasePlatformTestCase() {
         // process that cannot start ends its turn at once, and everything after it would be about that.
         project.basePath?.let { File(it).mkdirs() }
         executableBefore = ClaudePreferences.executablePath
-        script = fakeCli()
+        script = fakeCli(FakeAgentProcess.LISTENING_CLI)
         ClaudePreferences.executablePath = script.absolutePath
     }
 
@@ -57,21 +57,6 @@ class CarryOnFlowTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
-    }
-
-    /**
-     * Stays up reading its input when launched as a conversation, answers anything else (a look at `--help`)
-     * at once - a probe left waiting would hold every launch up by its timeout.
-     */
-    private fun fakeCli(): File = File.createTempFile("fake-claude", ".sh").apply {
-        writeText(
-            """
-            #!/bin/sh
-            for a in "${'$'}@"; do [ "${'$'}a" = "--input-format" ] && exec cat > /dev/null; done
-            echo "--setting-sources --input-format"
-            """.trimIndent() + "\n",
-        )
-        setExecutable(true)
     }
 
     private fun hub(recorder: Recorder): ClaudeSessionHub = ClaudeSessionHub.getInstance(project).also {

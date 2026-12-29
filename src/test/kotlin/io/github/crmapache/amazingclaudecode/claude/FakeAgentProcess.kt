@@ -5,6 +5,7 @@ import com.intellij.openapi.util.SystemInfo
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.PrintStream
 import java.nio.file.Path
 
@@ -29,8 +30,9 @@ internal fun fakeCli(mode: String): File {
 }
 
 /**
- * A stand-in for the CLI as a process of its own, for [AgentPipesTest]. What it reproduces is how the real one
- * uses its two pipes, and nothing else: run on the JVM the tests run on, so it behaves the same on every system.
+ * A stand-in for the CLI as a process of its own, for [AgentPipesTest] and [CarryOnFlowTest]. What it reproduces is
+ * how the real one uses its two pipes, and nothing else: run on the JVM the tests run on, so it behaves the same on
+ * every system.
  */
 object FakeAgentProcess {
 
@@ -73,6 +75,13 @@ object FakeAgentProcess {
      */
     const val CLI = "cli"
 
+    /**
+     * [CLI], but one that works: asked for a conversation it reads its input to the end, and to anything else (a look
+     * at `--help`) it says `--setting-sources --input-format` and is gone. A flag a launch asks the file about (see
+     * ClaudeExecutable.supportsFlag) and does not find in that line is left out.
+     */
+    const val LISTENING_CLI = "listening-cli"
+
     /** The subtype of the line [FLOOD], [ECHO] and [LATE_ECHO] answer every line of their input with. */
     const val HEARD = "heard"
 
@@ -104,6 +113,12 @@ object FakeAgentProcess {
                 Thread.sleep(Long.MAX_VALUE)
             }
             CLI -> if ("--input-format" in args) Thread.sleep(Long.MAX_VALUE)
+            LISTENING_CLI -> if ("--input-format" in args) {
+                System.`in`.transferTo(OutputStream.nullOutputStream())
+            } else {
+                out.println("--setting-sources --input-format")
+                out.flush()
+            }
         }
     }
 
