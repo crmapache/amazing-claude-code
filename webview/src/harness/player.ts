@@ -94,6 +94,9 @@ let lastSideRequest: { sessionId: string; id: string } | undefined
 let streamSignature = ''
 let modelPicks = 0
 
+/** Whether a turn is running, as far as the scenario has played - what the echo of an answer says of itself. */
+let turnRuns = false
+
 /**
  * What a new tab starts on, as the IDE keeps it (see StartingChoice): the pins, the last pick and the
  * default mode. The IDE works the answer out and the panel only draws it, so the harness has to answer
@@ -1807,6 +1810,7 @@ const listenToPanel = () => {
   // so without this the mark stayed dead after the pages ran out once, for the rest of the browser tab.
   earlierPages = 0
   lastSideRequest = undefined
+  turnRuns = false
   typedIntoFeed = []
   queues.clear()
   heldQueues.clear()
@@ -1906,6 +1910,17 @@ const listenToPanel = () => {
     }
 
     if (message?.type === 'setModel') answerModel(message)
+
+    // An answer to a question, echoed as the IDE echoes it: the panel draws nothing on the press (see
+    // sendAnswers in App.tsx), so without this the line would never appear here.
+    if (message?.type === 'askAnswer') {
+      window.__accReceive?.({
+        type: 'promptEcho',
+        sessionId: message.sessionId,
+        tokens: message.tokens,
+        steering: turnRuns,
+      })
+    }
 
     // The shell is the only one who can say what effort a conversation works at (see
     // ClaudeSessionHub.changeEffort), so here the harness plays that part: without the answer the chip
@@ -2308,7 +2323,9 @@ export class ScenarioPlayer {
     if (step.kind === 'agent') {
       const event = step.event as { type?: string; model?: string; message?: { model?: string } }
       streamSignature = event.message?.model ?? (event.type === 'system' ? event.model : undefined) ?? streamSignature
+      turnRuns = event.type !== 'result'
     }
+    if (message.type === 'replayFinished') turnRuns = false
 
     // A strip a scenario puts up is the strip the harness mirrors from then on (see answerClosedTabs).
     if (message.type === 'sessions') mirrorStrip(message.sessions)

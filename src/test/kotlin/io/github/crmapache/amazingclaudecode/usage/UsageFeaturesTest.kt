@@ -87,7 +87,8 @@ class UsageFeaturesTest {
         val menu = File("webview/src/components/SideMenu.tsx")
         assertTrue(menu.exists(), "SideMenu.tsx not found at ${menu.absolutePath}")
 
-        val union = menu.readText().substringAfter("export type MenuScreen =").substringBefore("\n\n")
+        // A checkout on Windows may have the file with its own line breaks.
+        val union = menu.readText().replace("\r\n", "\n").substringAfter("export type MenuScreen =").substringBefore("\n\n")
         val screens = Regex("""'([a-zA-Z]+)'""").findAll(union).map { it.groupValues[1] }.toSet()
 
         assertTrue(screens.isNotEmpty(), "the MenuScreen union was not found")

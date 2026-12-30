@@ -1,4 +1,4 @@
-import type { AskQuestion } from './types'
+import type { AskQuestion, UserToken } from './types'
 
 /**
  * What has been picked and written into a question card that is still waiting to be sent.
@@ -114,6 +114,18 @@ export const answersOf = (
   questions.map((question) => ({ question: question.title, answer: answerFor(question, draft) }))
 
 /**
+ * An answer as the feed draws it: every question a piece of its own beside the answer to it.
+ *
+ * Only that way does the card know which lines the person wrote and which the panel filled in, and dims
+ * precisely the repeated question (see UserToken.echo) - from the text alone that is indistinguishable.
+ */
+export const askTokens = (answered: { question: string; answer: string }[]): UserToken[] =>
+  answered.flatMap<UserToken>((entry, index) => [
+    { kind: 'text', value: index === 0 ? entry.question : `\n\n${entry.question}`, echo: true },
+    { kind: 'text', value: `\n${entry.answer}` },
+  ])
+
+/**
  * What an answer travels as - one shape for the desk and the phone.
  *
  * The pairs the agent's call takes back (the key is the question's text, see the askAnswer message), and
@@ -121,19 +133,26 @@ export const answersOf = (
  * question with its answer, the pairs apart by an empty line: answers alone in a row read as nothing - a
  * "Only the multi-line one" means something only under the question it answers, and one call may hold up
  * to six. The phone used to send the bare labels joined by commas, so the same answer reached the agent
- * in two shapes depending on where it was given.
+ * in two shapes depending on where it was given. And the pieces the feed draws it from, which the IDE
+ * echoes to every screen (see askAnswer in protocol.ts).
  *
  * A question left without an answer is left out: there is nothing in it to send.
  */
 export const askReply = (
   answers: { question: string; answer: string }[],
-): { answered: { question: string; answer: string }[]; answers: Record<string, string>; text: string } => {
+): {
+  answered: { question: string; answer: string }[]
+  answers: Record<string, string>
+  text: string
+  tokens: UserToken[]
+} => {
   const answered = answers.filter((entry) => entry.answer.trim().length > 0)
 
   return {
     answered,
     answers: Object.fromEntries(answered.map((entry) => [entry.question, entry.answer])),
     text: answered.map((entry) => `${entry.question}\n${entry.answer}`).join('\n\n'),
+    tokens: askTokens(answered),
   }
 }
 

@@ -22,10 +22,12 @@ import { LocaleProvider, activeLocale, useT } from '../i18n'
 import { RemoteClock } from './clock'
 import {
   applyMessage,
+  askedFeed,
   emptyFeed,
   feedTicks,
   restoreOverdue,
   RESTORE_PATIENCE_MS,
+  resumeSeq,
   settleRestore,
   tickFeed,
   type MobileFeed,
@@ -654,9 +656,11 @@ export const App = () => {
     })()
   }, [])
 
+  // What every later ask continues from - see resumeSeq.
+  const resumeFrom = resumeSeq(feed)
   useEffect(() => {
-    seen.current = feed.seq
-  }, [feed.seq])
+    seen.current = resumeFrom
+  }, [resumeFrom])
 
   /**
    * Move the running counters once a second - the panel has had this from the start (see the interval in
@@ -1097,7 +1101,11 @@ export const App = () => {
   /** Watch a conversation from the beginning and show it. */
   const enter = useCallback((agentId: string, projectKey: string, sessionId: string, decide: boolean) => {
     watching.current = { agentId, projectKey, sessionId }
-    setFeed(emptyFeed())
+    // Asked again on a resync before the effect over resumeFrom has run, the conversation left behind's
+    // number would go with this one's name.
+    seen.current = 0
+    // Waiting for the restore asked for below - see MobileFeed.awaitingRestore.
+    setFeed(askedFeed())
     // A different conversation numbers its cards from the beginning again, so what was answered in the
     // one just left would otherwise be counted as answered here too (see CardState.reset).
     cards.reset()
@@ -1235,7 +1243,7 @@ export const App = () => {
     // message for nothing.
     if (!current || !returned) return
 
-    links.current[current.agentId]?.watch(current.projectKey, current.sessionId, feed.seq)
+    links.current[current.agentId]?.watch(current.projectKey, current.sessionId, resumeFrom)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [states])
 
@@ -2291,6 +2299,10 @@ export const App = () => {
           offer={scanned.current}
           onPaired={(agent: PairedAgent) => {
             scanned.current = null
+            // A line already up to this IDE stands on the pairing just replaced, and would go on knocking
+            // with it: it goes, and the effect above dials a new one.
+            links.current[agent.agentId]?.close()
+            delete links.current[agent.agentId]
             setAgents((current) => [...current.filter((one) => one.agentId !== agent.agentId), agent])
             setScreen({ at: 'sessions' })
           }}
@@ -2888,13 +2900,14 @@ export const App = () => {
                   decision,
                 })
               }
-              onAsk={(id, answers, text) =>
+              onAsk={(id, answers, text, tokens) =>
                 command(screen.agentId, screen.projectKey, {
                   type: 'askAnswer',
                   sessionId: screen.sessionId,
                   id,
                   answers,
                   text,
+                  tokens,
                 })
               }
               // Closed here at once rather than when the IDE says so, as at the desk: the card is gone from

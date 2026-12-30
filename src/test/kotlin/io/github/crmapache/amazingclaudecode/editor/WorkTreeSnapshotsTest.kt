@@ -1,5 +1,6 @@
 package io.github.crmapache.amazingclaudecode.editor
 
+import io.github.crmapache.amazingclaudecode.claude.HostOs
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -82,11 +83,19 @@ class WorkTreeSnapshotsTest {
             )
             assertTrue(setExecutable(true))
         }
-        val store = WorkTreeSnapshots(storage, git = shim.path)
+        // Windows starts no script by its first line: there git runs it, with the shell it brings along. An alias runs
+        // at the top of the repository, and that is where the script counts its gates from.
+        val launcher = if (HostOs.isWindows) {
+            File(temp, "git-gate.cmd").apply { writeText("@git -c \"alias.gate=!sh ../git-gate\" gate %*\r\n") }
+        } else {
+            shim
+        }
+        // As patient as the waits below: a git given up on sooner would fail this test for being slow.
+        val store = WorkTreeSnapshots(storage, git = launcher.path, timeoutMs = 30_000)
         val jobs = List(4) { FutureTask { store.take(repo) } }
         val tabs = jobs.map { job -> thread(start = false, isDaemon = true) { job.run() } }
         fun waitFor(message: String, ready: () -> Boolean) {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
             while (!ready() && System.nanoTime() < deadline) Thread.sleep(2)
             assertTrue(ready(), message)
         }
@@ -105,7 +114,7 @@ class WorkTreeSnapshotsTest {
             waitFor("the last tab did not wait for the index") { tabs.last().state == Thread.State.BLOCKED }
             release("write-tree")
 
-            val results = jobs.map { it.get(10, TimeUnit.SECONDS) }
+            val results = jobs.map { it.get(30, TimeUnit.SECONDS) }
             val early = assertNotNull(results[1])
             if (failFirst) assertNull(results[0]) else assertSame(early, results[0])
             assertSame(early, results[2])
@@ -192,14 +201,17 @@ class WorkTreeSnapshotsTest {
         committed("a.ts" to "a\n")
         assertNull(WorkTreeSnapshots(storage, git = File(temp, "no-such-git").path).take(repo))
 
-        // `exec`, so the process stopped is the one holding the output open, not a shell waiting on its child.
-        val hanging = File(temp, "hanging-git").apply {
-            writeText("#!/bin/sh\nexec sleep 30\n")
+        // `exec`, so the process stopped is the one holding the output open, not a shell waiting on its child. On
+        // Windows a batch file that counts by itself, for the same reason - for minutes, far past the limit below, but
+        // not for good.
+        val hanging = File(temp, if (HostOs.isWindows) "hanging-git.cmd" else "hanging-git").apply {
+            writeText(if (HostOs.isWindows) "@for /l %%i in (1,1,1000000000) do @rem\r\n" else "#!/bin/sh\nexec sleep 30\n")
             assertTrue(setExecutable(true))
         }
         val started = System.nanoTime()
         assertNull(WorkTreeSnapshots(storage, git = hanging.path, timeoutMs = 200).take(repo))
         val took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        assertTrue(took >= 200, "it did not hang, so nothing was given up: ${took} ms")
         assertTrue(took < 10_000, "given up after the timeout, not after the git: ${took} ms")
     }
 
