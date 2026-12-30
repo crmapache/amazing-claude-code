@@ -9,6 +9,16 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.81] - 2026-12-30
+
+- Fixed: pairing a second device with an IDE could lock the first one out. The first one worked until its next reconnect and then stayed on "Connecting…" or "no IDE is answering", while the IDE still listed it as paired. This happened where the IDE keeps passwords in its own KeePass file, which is the default on Windows: the keys of all devices were filed under one name there, so each new key replaced the one before it. Now every device has a place of its own. A key that was already replaced cannot be brought back, so pair that device once more.
+- Fixed: a device whose key was lost got no answer at all, and the phone could only guess that the IDE was asleep. Now it is told "That IDE no longer knows this device", and this stays on the screen until the IDE takes the device back. A device whose access you had revoked already got that message, but on the phone it gave way to "no IDE is answering" after a few seconds and to "Connecting…" at every reconnect.
+- Fixed: after pairing a phone again with an IDE it already had in its list, the page went on using the old pairing until you reloaded it.
+- Fixed: a conversation opened on the phone in the middle of a long turn looked finished. There was no "Running" row, no Stop and no working time, although Claude was still at work. The phone gets only the latest part of a long conversation, and the start of the turn was no longer in it. Now the IDE tells the phone that a turn is under way and when it began.
+- Fixed: a turn that began or ended at the very moment the phone was loading the conversation was shown there as it had been before, until something else was said in it.
+- Fixed: on the phone, the working time of a new request could be counted from an earlier one, if background agents of that earlier request were still running. Now each request starts its own count, as in the panel.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
 ## [0.13.80] - 2026-12-28
 
 - Added: a button on the commit message field writes the message for you. Claude Code reads the changes ticked in the Commit window and words the message the way the repository's last ten commits are worded: their language, their prefixes, how much they say. Only what the commit will contain is sent, so from a partly ticked file only the ticked lines go. The new message replaces the one in the field, and undo brings the old one back; press the button again while it writes to stop it. Nothing is committed. It is a short run of its own on Sonnet, on the account you have chosen, and it costs your open conversations no context. The button has no key by default; you can give it one in Settings | Keymap.
@@ -1269,7 +1279,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.80...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.81...HEAD
+[0.13.81]: https://github.com/crmapache/amazing-claude-code/compare/0.13.80...0.13.81
 [0.13.80]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...0.13.80
 [0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79
 [0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
