@@ -141,8 +141,8 @@ internal object OpenInEditor {
      * Inside the project it is shown in the project's own tree, which is where a folder is looked at in
      * an IDE and where the rest of it is already visible; the tool window is raised for it, because
      * asking to see a folder and being shown it behind a hidden panel is the same as not being shown it.
-     * Outside the project there is no tree it belongs to, so it goes to the system's file manager - the
-     * same road a saved picture takes (see ImageDownloads).
+     * Outside the project there is no tree it belongs to, so it goes to the system's file manager (see
+     * [showOutside]).
      */
     private fun reveal(project: Project, folder: VirtualFile) {
         if (underProject(project, folder)) {
@@ -163,7 +163,32 @@ internal object OpenInEditor {
             return
         }
 
-        RevealFileAction.openDirectory(File(folder.path))
+        showOutside(File(folder.path))
+    }
+
+    /**
+     * A folder outside the project, handed to the system's file manager - and on a Mac picked out in the
+     * folder above it, never opened.
+     *
+     * A program on a Mac is a folder too, and there the platform opens a folder with `open <path>`, which
+     * starts the program. The path comes from an answer, and behind the words of a markdown link it is not
+     * even on screen: `[the plan](/tmp/Some.app)` would be a program one click away. Picking it out
+     * (`open -R`) starts nothing, whatever the folder turns out to be, so there is no list of the names
+     * that are dangerous to keep.
+     *
+     * Elsewhere a folder is only a folder and opens as before: some file managers on Linux cannot pick one
+     * out, and would show the folder above with nothing to say which of its rows was meant.
+     *
+     * The system and both roads come from outside so that this can be asked without a Mac and without
+     * starting anything (see OpenInEditorTest).
+     */
+    fun showOutside(
+        folder: File,
+        mac: Boolean = SystemInfo.isMac,
+        pickOut: (File) -> Unit = { RevealFileAction.openFile(it) },
+        enter: (File) -> Unit = { RevealFileAction.openDirectory(it) },
+    ) {
+        if (mac) pickOut(folder) else enter(folder)
     }
 
     /**

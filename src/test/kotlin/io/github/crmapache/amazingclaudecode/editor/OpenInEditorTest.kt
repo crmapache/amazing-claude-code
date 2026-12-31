@@ -244,4 +244,22 @@ class OpenInEditorTest {
         assertNull(OpenInEditor.written("a\u0000.png", "/p", "/Users/me"))
         assertNull(OpenInEditor.written("   ", "/p", "/Users/me"))
     }
+
+    private fun shownOutside(path: String, mac: Boolean): List<String> {
+        val done = mutableListOf<String>()
+        OpenInEditor.showOutside(File(path), mac, pickOut = { done += "picked out ${it.name}" }, enter = { done += "opened ${it.name}" })
+        return done
+    }
+
+    /** A program on a Mac is a folder, and opening that folder starts it. */
+    @Test
+    fun `a folder outside the project is never opened on a Mac, only picked out`() {
+        assertEquals(listOf("picked out Some.app"), shownOutside("/tmp/Some.app", mac = true))
+        assertEquals(listOf("picked out logs"), shownOutside("/tmp/logs", mac = true))
+    }
+
+    @Test
+    fun `a folder outside the project opens where a folder is only a folder`() {
+        assertEquals(listOf("opened logs"), shownOutside("/tmp/logs", mac = false))
+    }
 }
