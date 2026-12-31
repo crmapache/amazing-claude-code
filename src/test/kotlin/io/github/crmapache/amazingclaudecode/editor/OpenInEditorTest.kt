@@ -223,11 +223,15 @@ class OpenInEditorTest {
 
     @Test
     fun `a path from the home is the home's and is never looked up by name`() {
+        // As written, and with a drive on Windows, where a path without one is not absolute.
+        val home = File("/Users/me").absolutePath
+        val elsewhere = File("/abs/a.png").absolutePath
+
         assertEquals(
-            OpenInEditor.Written(File("/Users/me/Desktop/a.png"), byName = false),
-            OpenInEditor.written("~/Desktop/a.png", "/p", "/Users/me"),
+            OpenInEditor.Written(File(home, "Desktop/a.png"), byName = false),
+            OpenInEditor.written("~/Desktop/a.png", "/p", home),
         )
-        assertEquals(OpenInEditor.Written(File("/abs/a.png"), byName = false), OpenInEditor.written("/abs/a.png", "/p", "/Users/me"))
+        assertEquals(OpenInEditor.Written(File(elsewhere), byName = false), OpenInEditor.written(elsewhere, "/p", home))
     }
 
     @Test

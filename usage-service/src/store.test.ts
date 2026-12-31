@@ -44,7 +44,10 @@ CREATE TABLE counts (
 CREATE INDEX counts_by_day ON counts(day, kind);
 `
 
-let dirs: string[] = []
+const dirs: string[] = []
+
+/** What [open] opened: closed before its directory goes, since Windows does not remove a file somebody has open. */
+const stores: Store[] = []
 
 /** Where a database file may go, in a directory of its own that the test cleans up after. */
 const emptyPath = (): string => {
@@ -53,14 +56,19 @@ const emptyPath = (): string => {
   return join(dir, 'usage.sqlite')
 }
 
-const fresh = (): { store: Store; path: string } => {
-  const path = emptyPath()
-  return { store: new Store(path), path }
+/** A store on [path], closed after the test however it ends. */
+const open = (path: string): Store => {
+  const store = new Store(path)
+  stores.push(store)
+  return store
 }
 
+const fresh = (): { store: Store } => ({ store: open(emptyPath()) })
+
 afterEach(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
-  dirs = []
+  // Emptied before anything is closed or removed: what will not go is not tried again after every test left.
+  for (const store of stores.splice(0)) store.close()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
 describe('the store', () => {
@@ -121,18 +129,17 @@ describe('the store', () => {
   })
 
   it('adds the column of a count that did not exist when the file was made', () => {
-    const { store, path } = fresh()
-    store.close()
+    const path = emptyPath()
+    new Store(path).close()
 
     // A file from an older service: the days table without one of today's counts.
     const old = new DatabaseSync(path)
     old.exec('ALTER TABLE days DROP COLUMN longest_conversation')
     old.close()
 
-    const reopened = new Store(path)
+    const reopened = open(path)
     reopened.save(reportOf(INSTALL, [{ day: '2026-09-29', minutes: 5, longestConversation: 42 }]), NOW)
     expect(reopened.get<{ n: number }>('SELECT longest_conversation AS n FROM days')!.n).toBe(42)
-    reopened.close()
   })
 
   it('writes the plugin a report came from into every row of it', () => {
@@ -190,7 +197,7 @@ describe('the store', () => {
 
     // Twice: the second start finds nothing left to do, and must not fail or change anything.
     new Store(path).close()
-    const store = new Store(path)
+    const store = open(path)
 
     for (const table of ['installs', 'days', 'counts']) {
       const columns = store.all<{ name: string }>(`PRAGMA table_info(${table})`).map((row) => row.name)
@@ -212,6 +219,5 @@ describe('the store', () => {
     expect(store.save(reportOf(INSTALL, [{ day: '2026-09-30', minutes: 5 }]), NOW)).toBe(true)
     expect(store.save(reportOf(CODEX_INSTALL, [{ day: '2026-09-30', minutes: 5 }], {}, 'acx'), NOW)).toBe(true)
     expect(overview(store, 'acx', 7, NOW).kpi.installsEver).toBe(1)
-    store.close()
   })
 })

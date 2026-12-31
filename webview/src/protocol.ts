@@ -1450,7 +1450,21 @@ type ShellMessageBody =
    * than showing a stump in silence.
    */
   | { type: 'restoreStarted'; sessionId: string; from: number; truncated?: boolean }
-  | { type: 'restoreFinished'; sessionId: string; upTo: number }
+  /**
+   * The close of that handover. The three optional fields come to a phone handed only the end of a turn
+   * still under way, whose opening may lie before that end (see RunningTurn in mobile/feed.ts):
+   * `runningSeq` names the journal entry that opened the turn - a reference, not this message's number -
+   * `runningSince` is its moment and `workingSince` the moment the work asked for began, both by the
+   * IDE's clock.
+   */
+  | {
+      type: 'restoreFinished'
+      sessionId: string
+      upTo: number
+      runningSeq?: number
+      runningSince?: number
+      workingSince?: number
+    }
   /**
    * The answer being printed at this very moment, as far as it has got. The deltas it is made of are
    * not kept in the journal (they are superseded by the finished block a moment later), so a client

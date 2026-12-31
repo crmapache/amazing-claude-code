@@ -9,6 +9,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.serialization.json.JsonPrimitive
 
 class TranscriptTokensTest {
 
@@ -38,7 +39,7 @@ class TranscriptTokensTest {
         tokens: Int = 100,
         cwd: String? = null,
     ): String =
-        """{"type":"assistant",""" + (cwd?.let { """"cwd":"$it",""" } ?: "") +
+        """{"type":"assistant",""" + (cwd?.let { """"cwd":${JsonPrimitive(it)},""" } ?: "") +
             """"timestamp":"$at","requestId":"$request","message":{"id":"$id","usage":""" +
             """{"input_tokens":${tokens / 4},"output_tokens":${tokens / 4},"cache_read_input_tokens":${tokens / 4},""" +
             """"cache_creation_input_tokens":${tokens / 4}}}}"""
@@ -145,6 +146,9 @@ class TranscriptTokensTest {
         assertNull(ledger.read { it.tokens[TranscriptTokens.keyOf(missing)] })
     }
 
+    /** The key the book has [folder] under: of its path the way the IDE writes one, with forward slashes on Windows too. */
+    private fun keyOf(folder: File): String = StatsCollector.keyOf(folder.invariantSeparatorsPath)
+
     private fun projects(): Map<String, TokenProject> =
         ledger.read { HashMap(it.tokens[TranscriptTokens.keyOf(root)]?.projects ?: emptyMap()) }
 
@@ -153,7 +157,7 @@ class TranscriptTokensTest {
         val work = directory.resolve("work").toFile()
         // Opened in the IDE: the book knows it under the key StatsCollector gives its path.
         val app = File(work, "app").apply { mkdirs() }
-        ledger.update { it.project(StatsCollector.keyOf(app.path), "app") }
+        ledger.update { it.project(keyOf(app), "app") }
         // Never opened, but a repository - a worktree's .git is a file, and that counts the same.
         val tool = File(work, "tool").apply { mkdirs() }
         File(tool, ".git").writeText("gitdir: elsewhere")
@@ -179,12 +183,12 @@ class TranscriptTokensTest {
         TranscriptTokens.refresh(root, ledger, zone, now)
 
         val projects = projects()
-        val appTokens = projects[StatsCollector.keyOf(app.path)]
+        val appTokens = projects[keyOf(app)]
         assertEquals("app", appTokens?.name)
         assertEquals(mapOf(hourOf("2026-10-16T09:00:00Z") to 440L), appTokens?.hours?.toMap())
-        assertEquals("tool", projects[StatsCollector.keyOf(tool.path)]?.name)
-        assertEquals(80L, projects[StatsCollector.keyOf(tool.path)]?.hours?.values?.sum())
-        assertEquals("scratch", projects[StatsCollector.keyOf(scratch.path)]?.name)
+        assertEquals("tool", projects[keyOf(tool)]?.name)
+        assertEquals(80L, projects[keyOf(tool)]?.hours?.values?.sum())
+        assertEquals("scratch", projects[keyOf(scratch)]?.name)
         assertEquals(3, projects.size)
         assertEquals(532L, hours().values.sum())
     }
@@ -204,7 +208,7 @@ class TranscriptTokensTest {
 
         TranscriptTokens.refresh(root, ledger, zone, now)
 
-        val tokens = projects()[StatsCollector.keyOf(app.path)]
+        val tokens = projects()[keyOf(app)]
         assertEquals(
             mapOf(hourOf("2026-09-26T10:00:00Z") to 100L, hourOf("2026-10-16T10:00:00Z") to 100L),
             tokens?.hours?.toMap(),
@@ -217,6 +221,6 @@ class TranscriptTokensTest {
             setLastModified(now - 20 * 24 * hour)
         }
         TranscriptTokens.refresh(root, ledger, zone, now + hour)
-        assertEquals(100L, projects()[StatsCollector.keyOf(app.path)]?.hours?.get(hourOf("2026-09-26T10:00:00Z")))
+        assertEquals(100L, projects()[keyOf(app)]?.hours?.get(hourOf("2026-09-26T10:00:00Z")))
     }
 }

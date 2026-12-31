@@ -633,8 +633,16 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         countWatchers()
     }
 
-    /** A client says what it has and is caught up with the rest. */
-    fun attach(clientId: String, since: Map<String, Long> = emptyMap(), catchUp: CatchUp = CatchUp.EVERYTHING) {
+    /**
+     * A client says what it has and is caught up with the rest. [turnChecks] - how many more times a conversation
+     * whose turn changed on the way is handed over again (see the end of it).
+     */
+    fun attach(
+        clientId: String,
+        since: Map<String, Long> = emptyMap(),
+        catchUp: CatchUp = CatchUp.EVERYTHING,
+        turnChecks: Int = TURN_CHECKS,
+    ) {
         val client = clients[clientId] ?: return
 
         val batch = ArrayList<String>()
@@ -659,29 +667,44 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         val present = known + journals.keys.filterNot { it in known || it in closingTabs }
         // Present when listed, closed by the time its turn here came - handed the empty feed with the rest that is gone.
         val closedMeanwhile = mutableListOf<String>()
+        // The turn each feed that replaces a phone's screen was cut in, by the entry that opened it; zero at rest.
+        val turnAtCut = mutableMapOf<String, Long>()
         for (sessionId in present) {
             if (!catchUp.wants(sessionId)) continue
 
             // Asked for under the gate a close is first marked by (see closeSession), and only while the tab or its
             // journal is still here: journal() makes one when there is none, and one made after the close took the
             // tab's journal away would stand for the closed tab for good. Taken before the mark, the journal is the
-            // one the close then takes away as it always does.
-            val journal = synchronized(queueGate) {
+            // one the close then takes away as it always does. Its lock and its snapshot are taken with it, for the
+            // same reason - and so that a tab closed and opened again right here is not read half from each.
+            val taken = synchronized(queueGate) {
                 val stillHere = sessionId !in closingTabs && (tabs.contains(sessionId) || journals.containsKey(sessionId))
-                if (stillHere) journal(sessionId) else null
+                if (stillHere) Triple(journal(sessionId), lock(sessionId), snapshot(sessionId)) else null
             }
-            if (journal == null) {
+            if (taken == null) {
                 closedMeanwhile += sessionId
                 continue
             }
-            // What a client holds of a feed the journal has started over from is nothing (see SessionJournal.wiped).
-            val seen = (since[sessionId] ?: 0).takeUnless(journal::wiped) ?: 0
-            val tail = journal.tail(seen, catchUp.budget())
+            val (journal, journalLock, snapshot) = taken
+            // One cut, under the lock every entry is written and applied under (see broadcastWith): what the
+            // client holds, the turn under way, the tail and the number it ends at. The turn named is the one
+            // this tail ends in, and an end of it is in the tail.
+            val seen: Long
+            val snapshotAtCut: SessionSnapshot
+            val tail: SessionJournal.Tail
+            val upTo: Long
+            synchronized(journalLock) {
+                // What a client holds of a feed the journal has started over from is nothing (see SessionJournal.wiped).
+                seen = (since[sessionId] ?: 0).takeUnless(journal::wiped) ?: 0
+                snapshotAtCut = snapshot.get()
+                tail = journal.tail(seen, catchUp.budget())
+                upTo = journal.lastSeq()
+            }
 
             batch += restoreStarted(sessionId, from = seen, truncated = tail.truncated)
 
             // A feed built from nothing gets the window's last exact figure first (see lastContextMessage).
-            if (seen == 0L || tail.truncated) lastContextMessage(sessionId)?.let { batch += it }
+            if (seen == 0L || tail.truncated) lastContextMessage(sessionId, snapshotAtCut)?.let { batch += it }
             // And whether fast mode is asked for, ahead of the tail too: the feed notes "it did not turn on" by
             // what the CLI said at each turn of the tail and by the ask (see noteFastReport in feed/build.ts),
             // and told after the tail, a client would rebuild the feed without the notes the others saw.
@@ -704,7 +727,19 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             // Its pins, inside the restore, so they land in one go with the rows they name (see the `pins` message).
             if (client.isLocal) pinsMessage(sessionId)?.let { batch += it }
 
-            batch += restoreFinished(sessionId, upTo = journal.lastSeq())
+            // A phone handed only the end of a long turn has no entry left saying the turn runs, nor since
+            // when: it drew the conversation at rest, with no Stop and no time under the answer. It is told
+            // which entry opened the turn, and when the work began, beside the entries rather than as one
+            // of them (see RunningTurn in mobile/feed.ts). The panel is handed the whole journal and has
+            // its own Stop to keep.
+            val running = snapshotAtCut.takeIf {
+                !client.isLocal && tail.truncated && it.status == SessionSnapshot.STATUS_RUNNING && it.runningSeq > 0
+            }
+            batch += restoreFinished(sessionId, upTo = upTo, running = running)
+            // Only for a client that asked for this conversation by name, which is what a phone does.
+            if (catchUp.sessions != null && (seen == 0L || tail.truncated)) {
+                turnAtCut[sessionId] = snapshotAtCut.runningSeq
+            }
 
             // What its mods have standing now - a status line, the panes they hold open. Not in the journal
             // (see ModStates), so this is the only way a client joining now learns it.
@@ -749,9 +784,15 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // reached the client ahead of the empty restore and been wiped by it. Asked once more after the batch
         // went: whatever it says from now on comes behind the empty feed, and what it said before is handed
         // over whole.
+        //
+        // So is a conversation whose turn ended or began in that gap: what said so was wiped the same way, and the
+        // phone would show the turn as it was at the cut until something else was said there. Only a restore that
+        // replaces the screen, from nothing or cut short: one that goes on from what the phone holds leaves the turn
+        // as it came. And not for ever: a hand-over lasts as long as the network takes, and turns can go on changing.
         val returned = gone.filter { it !in closingTabs && (tabs.contains(it) || journals.containsKey(it)) }
-        if (returned.isNotEmpty()) {
-            attach(clientId, catchUp = catchUp.copy(sessions = returned.toSet()))
+        val turned = turnAtCut.filter { (id, turn) -> turnChecks > 0 && snapshots[id]?.get()?.runningSeq != turn }.keys
+        if (returned.isNotEmpty() || turned.isNotEmpty()) {
+            attach(clientId, catchUp = catchUp.copy(sessions = returned.toSet() + turned), turnChecks = turnChecks - 1)
             return
         }
 
@@ -1021,18 +1062,28 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
     private fun broadcastWith(sessionId: String, strand: SessionJournal.Strand? = null, make: (SessionJournal) -> String) {
         val at = System.currentTimeMillis()
 
+        // The reason a notification might be worth sending is a transition rather than a message: "a
+        // permission appeared" rather than "here is a permission". Only this line knows both sides of
+        // it, so it is worked out here and handed on - anywhere else it would be guesswork.
+        lateinit var before: SessionSnapshot
+        lateinit var after: SessionSnapshot
+
         val (trimmed, stamped) = synchronized(lock(sessionId)) {
             val journal = journal(sessionId)
             val trimmed = JournalTrim.trim(make(journal))
             val entry = journal.append(trimmed, at, strand)
+            // Applied under the journal's lock, in the journal's own order. Applied after it, two writers
+            // could land in the snapshot the other way round: a `running` repeated into a turn, applied after
+            // the `idle` that followed it, read as a turn opening (see SessionSnapshot.runningSeq) - and a
+            // phone joining later was told a finished turn still ran. A client joining reads the snapshot
+            // and the journal under the same lock (see [attach]).
+            after = snapshot(sessionId).updateAndGet { current ->
+                before = current
+                SessionSnapshots.apply(current, trimmed, at, entry.seq)
+            }
             trimmed to SessionMessages.stamp(trimmed, entry.seq, entry.at)
         }
 
-        // The reason a notification might be worth sending is a transition rather than a message: "a
-        // permission appeared" rather than "here is a permission". Only this line knows both sides of
-        // it, so it is worked out here and handed on - anywhere else it would be guesswork.
-        val before = snapshot(sessionId).get()
-        val after = snapshot(sessionId).updateAndGet { current -> SessionSnapshots.apply(current, trimmed, at) }
         val reason = NotificationReasons.of(trimmed, before, after)
 
         deliver(stamped)
@@ -1163,11 +1214,16 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // later must not be handed a feed of a conversation that no longer exists. The event itself
         // still goes out and into the empty journal - it is the mark in the feed that says what happened.
         if (line.contains(RESET_MARKER)) {
-            synchronized(lock(sessionId)) { journal(sessionId).reset() }
             stream(sessionId).clear()
-            snapshot(sessionId).set(SessionSnapshot(title = "", titleSource = SessionSnapshot.TITLE_DEFAULT))
             tabs.resetTitle(sessionId)
-            broadcast(sessionId, envelope)
+            // The journal, the snapshot and the mark that says so, in one step under the journal's lock: a
+            // `running` written in between stood in the journal before the mark and in the snapshot after it,
+            // and a phone handed a tail without the mark was told of a turn the reset had ended (see [attach]).
+            broadcastWith(sessionId) { journal ->
+                journal.reset()
+                snapshot(sessionId).set(SessionSnapshot(title = "", titleSource = SessionSnapshot.TITLE_DEFAULT))
+                envelope
+            }
             // The mods live on in the same process, and so does what they have standing - but the screens
             // have just let go of the conversation's state with everything else (see ModStates).
             modStates.of(sessionId).forEach { kept -> emitLive(agentEnvelope(sessionId, kept)) }
@@ -3693,9 +3749,12 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
          */
         keepQueue: Boolean = false,
     ) {
-        synchronized(lock(sessionId)) { journal(sessionId).reset() }
+        // The snapshot with the journal, in one step - see the reset in onAgentLine.
+        synchronized(lock(sessionId)) {
+            journal(sessionId).reset()
+            snapshots[sessionId]?.set(SessionSnapshot())
+        }
         streams[sessionId]?.clear()
-        snapshots[sessionId]?.set(SessionSnapshot())
         // The tab now holds a different conversation: what was queued was meant for the one it replaced,
         // and saying it into this one would be answering a question nobody here asked.
         if (!keepQueue && queued.clear(sessionId)) sendQueue(sessionId, emptyList())
@@ -4016,10 +4075,10 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * one, and an answer in it sets the estimate over it, as they would have live. Only to a feed being built
      * from nothing - one that holds the conversation already holds this, and a figure arriving after its
      * estimate would take the estimate back to the turn's start. Kept in the snapshot, which starts over
-     * with the conversation (`/clear`, another conversation opened in the tab).
+     * with the conversation (`/clear`, another conversation opened in the tab). [known] is the snapshot read
+     * with the tail (see [attach]), so the figure is the one that tail ends at.
      */
-    private fun lastContextMessage(sessionId: String): String? {
-        val known = snapshot(sessionId).get()
+    private fun lastContextMessage(sessionId: String, known: SessionSnapshot): String? {
         if (known.contextMax <= 0) return null
 
         return buildJsonObject {
@@ -4030,11 +4089,21 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         }.toString()
     }
 
-    private fun restoreFinished(sessionId: String, upTo: Long): String =
+    /**
+     * The close of a restore. [running] is the conversation's state when a turn under way has to be told
+     * alongside the entries (see [attach]): the number of the entry that opened it, and the moments the
+     * turn and the work began - an unknown moment is left out rather than sent as zero.
+     */
+    private fun restoreFinished(sessionId: String, upTo: Long, running: SessionSnapshot? = null): String =
         buildJsonObject {
             put("type", "restoreFinished")
             put("sessionId", sessionId)
             put("upTo", upTo)
+            if (running != null) {
+                put("runningSeq", running.runningSeq)
+                if (running.changedAt > 0) put("runningSince", running.changedAt)
+                if (running.workSince > 0) put("workingSince", running.workSince)
+            }
         }.toString()
 
     private fun journal(sessionId: String): SessionJournal =
@@ -4092,6 +4161,9 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
     }
 
     companion object {
+
+        /** How many times a conversation is handed over again for a turn that changed on the way (see [attach]). */
+        private const val TURN_CHECKS = 2
 
         fun getInstance(project: Project): ClaudeSessionHub = project.service()
 

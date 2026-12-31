@@ -880,7 +880,14 @@ internal class ClaudeSession(
 
     /** Reconnecting one server - without restarting the conversation. */
     fun reconnectMcp(server: String, onResult: (JsonObject) -> Unit, onFailure: (String) -> Unit = {}) {
-        control("mcp_reconnect", onResult = onResult, onFailure = onFailure) { put("serverName", server) }
+        control(
+            "mcp_reconnect",
+            onResult = onResult,
+            onFailure = onFailure,
+            timeoutSeconds = MCP_RECONNECT_TIMEOUT_SECONDS,
+            // The server's row stands on "Reconnecting…" until this is answered.
+            watched = true,
+        ) { put("serverName", server) }
     }
 
     /**
@@ -2457,6 +2464,13 @@ internal class ClaudeSession(
 
         /** How long any control request is waited for before we give up ourselves. */
         const val CONTROL_TIMEOUT_SECONDS = 20L
+
+        /**
+         * A reconnect is answered only once the server is up or given up on, and the CLI gives a silent one thirty
+         * seconds (measured on 2.1.358). It takes them one after another, so this is room for two: given up on
+         * sooner, the person reads "timed out" from us instead of the reason from the CLI.
+         */
+        const val MCP_RECONNECT_TIMEOUT_SECONDS = 65L
 
         /**
          * A cut refused over an unread message is asked again after the turn is stopped (see [cut]) - this many
