@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -104,7 +105,7 @@ class UndiffedEditsTest {
     // The original the live stream sends beside a big edit is cut short - it must not read as "nothing changed".
     private fun resultLine(path: String, patch: String = "[]") =
         """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},""" +
-            """"tool_use_result":{"filePath":"$path","replaceAll":true,"originalFile":"x = foo(1)\\nx = fo","structuredPatch":$patch}}"""
+            """"tool_use_result":{"filePath":${JsonPrimitive(path)},"replaceAll":true,"originalFile":"x = foo(1)\\nx = fo","structuredPatch":$patch}}"""
 
     @Test
     fun `an edit reported without its diff gets one from the CLI's copy of the file`() {
@@ -175,7 +176,7 @@ class UndiffedEditsTest {
                 }
             }
         }
-        put("tool_use_result", JsonObject(result + ("filePath" to Json.parseToJsonElement("\"$path\""))))
+        put("tool_use_result", JsonObject(result + ("filePath" to JsonPrimitive(path))))
     }.toString()
 
     private fun created(content: String) = buildJsonObject {

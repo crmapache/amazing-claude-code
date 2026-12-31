@@ -6230,7 +6230,9 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
 
     if (screen === 'mcp') {
       setMcpMessage(null)
-      if (!mcpLoading && Date.now() - mcpFetchedAt > LIST_STALE_MS) loadMcp(mcpServers !== null)
+      // A server left connecting is asked about however fresh the list is: whoever was waiting for it may be gone.
+      const connecting = mcpServers?.some((server) => server.status === 'pending')
+      if (!mcpLoading && (connecting || Date.now() - mcpFetchedAt > LIST_STALE_MS)) loadMcp(mcpServers !== null)
     }
 
     if (screen === 'plugins') {

@@ -21,11 +21,13 @@ class RemoteStateTest {
     fun `a device that was let go of is remembered as such`() {
         val state = RemoteState()
         state.remember(device("phone"))
+        assertTrue(state.isPaired("phone"))
 
         state.forget("phone")
         state.noteRevoked("phone")
 
         assertTrue(state.wasRevoked("phone"))
+        assertFalse(state.isPaired("phone"))
         assertTrue(state.devices().isEmpty())
     }
 

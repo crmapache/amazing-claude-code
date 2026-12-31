@@ -104,6 +104,8 @@ internal class RemoteState : PersistentStateComponent<RemoteState.Data> {
 
     fun devices(): List<Device> = data.devices.toList()
 
+    fun isPaired(deviceId: String): Boolean = data.devices.any { it.id == deviceId }
+
     fun remember(device: Device) {
         data.devices.removeIf { it.id == device.id }
         data.devices.add(device)
