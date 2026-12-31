@@ -184,6 +184,8 @@ internal class ClaudePanel(
      */
     private val alive = Disposer.newCheckedDisposable(parentDisposable)
 
+    /** Put in place on the IDE's thread, possibly long after the panel opened, and read from every other one. */
+    @Volatile
     private var webview: WebviewHost? = null
 
     private val hub = ClaudeSessionHub.getInstance(project)
@@ -274,7 +276,7 @@ internal class ClaudePanel(
      * actions, so a change to Close Tab is a change to ours without our id being named in it.
      */
     private fun watchKeymap() {
-        if (webview == null) return
+        if (frame == null) return
         ApplicationManager.getApplication().messageBus.connect(parentDisposable).subscribe(
             KeymapManagerListener.TOPIC,
             object : KeymapManagerListener {
@@ -293,7 +295,7 @@ internal class ClaudePanel(
      * (see ClaudeSessionHub.prompt).
      */
     private fun watchEditor() {
-        if (webview == null) return
+        if (frame == null) return
         EditorContext.getInstance(project).watch(parentDisposable, ::sendEditorContext)
     }
 
@@ -326,11 +328,19 @@ internal class ClaudePanel(
         val frame = JBPanel<JBPanel<*>>(BorderLayout())
         this.frame = frame
 
+        // Before the face is chosen: news coming between the two would reach nobody, and a notice about a
+        // browser that has answered since would stay up for good.
+        BrowserLoss.watch(parentDisposable, ::browserChanged)
+
         // A panel opened after the IDE's browser has stopped (another project, say) builds no browser of
         // its own: there is no server left to build it in (see BrowserLoss).
-        val face = if (BrowserLoss.happened) buildBrowserStoppedNotice() else newHost()
+        // Nor does one opened while the browser does not answer: it would be the IDE's thread waiting for it.
+        val face = when {
+            BrowserLoss.happened -> buildBrowserStoppedNotice()
+            BrowserLoss.unresponsive -> buildBrowserUnresponsiveNotice()
+            else -> newHost()
+        }
         frame.add(face, BorderLayout.CENTER)
-        BrowserLoss.watch(parentDisposable, ::browserStopped)
 
         return frame
     }
@@ -386,20 +396,46 @@ internal class ClaudePanel(
     private fun rebuildWebview() {
         if (alive.isDisposed) return
         if (BrowserLoss.happened) {
-            show(buildBrowserStoppedNotice())
+            browserChanged()
             return
         }
 
         hostDisposable?.let(Disposer::dispose)
         webview = null
-        show(newHost())
+        // A browser that does not answer is not asked for a new page: that waits until it does (see browserChanged).
+        show(if (BrowserLoss.unresponsive) buildBrowserUnresponsiveNotice() else newHost())
     }
 
-    /** The IDE's browser as a whole has stopped - see BrowserLoss. The browser in the frame is dead with it. */
-    private fun browserStopped() {
+    /**
+     * The IDE's browser as a whole has stopped, does not answer, or answers again - see BrowserLoss.
+     *
+     * A browser that does not answer stays where it is, with the words above it: it may only be busy, it goes
+     * on by itself when it is done, and taken out of the frame it would come back as an empty rectangle.
+     */
+    private fun browserChanged() {
         if (alive.isDisposed) return
-        show(buildBrowserStoppedNotice())
+
+        when {
+            BrowserLoss.happened -> show(buildBrowserStoppedNotice())
+            // Opened or built again while the browser did not answer, and so still without one of its own.
+            webview == null -> if (!BrowserLoss.unresponsive) show(newHost())
+            else -> showUnresponsive()
+        }
     }
+
+    /** The words above the browser, there for as long as it does not answer. A notice in its place has words of its own. */
+    private fun showUnresponsive() {
+        val frame = frame ?: return
+
+        shown(BorderLayout.NORTH)?.let(frame::remove)
+        if (BrowserLoss.unresponsive && shown(BorderLayout.CENTER) === webview?.component) {
+            frame.add(buildBrowserUnresponsiveNotice(), BorderLayout.NORTH)
+        }
+        frame.revalidate()
+        frame.repaint()
+    }
+
+    private fun shown(where: String): Component? = (frame?.layout as? BorderLayout)?.getLayoutComponent(where)
 
     /** The page kept dying and is no longer brought back by itself - see PageCrashes. */
     private fun pageLost() {
@@ -447,6 +483,15 @@ internal class ClaudePanel(
             BrowserLink(AccBundle["webview.stopped.issue"], BROWSER_STOPPED_ISSUE),
         )
 
+    /** What is shown while the IDE's browser does not answer - see BrowserLoss.unresponsive. */
+    private fun buildBrowserUnresponsiveNotice(): JComponent =
+        notice(
+            AccBundle["webview.unresponsive.text"],
+            JButton(AccBundle["webview.stopped.restart"]).apply {
+                addActionListener { ApplicationManager.getApplication().restart() }
+            },
+        )
+
     /** What is shown once the page has died too many times in a row to be brought back by itself. */
     private fun buildPageCrashedNotice(): JComponent =
         notice(
@@ -487,14 +532,25 @@ internal class ClaudePanel(
      */
     private fun watchForSilence(hostLifetime: Disposable) {
         val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, hostLifetime)
-        alarm.addRequest({
+        var heldUp = false
+
+        fun look() {
             // A browser that stopped has its own words up already, and they are the true ones.
-            if (pageSpoke || BrowserLoss.happened) return@addRequest
+            if (pageSpoke || BrowserLoss.happened) return
+
+            // So has one that does not answer, and the page it held up is given its while anew once it does.
+            if (BrowserLoss.unresponsive || heldUp) {
+                heldUp = BrowserLoss.unresponsive
+                alarm.addRequest(::look, STALL_MS)
+                return
+            }
 
             thisLogger().warn("The panel's interface never reported ready")
             DiagnosticsLog.note(DiagnosticsLog.PANEL, "interface silent for ${STALL_MS / 1000}s")
             show(buildStalledNotice())
-        }, STALL_MS)
+        }
+
+        alarm.addRequest(::look, STALL_MS)
     }
 
     /** Put one thing in the frame in place of whatever is there - the browser, or the notice about it. */
@@ -503,8 +559,7 @@ internal class ClaudePanel(
 
         frame.removeAll()
         frame.add(face, BorderLayout.CENTER)
-        frame.revalidate()
-        frame.repaint()
+        showUnresponsive()
     }
 
     /**
@@ -535,18 +590,9 @@ internal class ClaudePanel(
         when (field("type")) {
             "ready" -> {
                 thisLogger().info("Webview reported ready")
-                // Back from the notice, for a page that took its time rather than never came. Only then:
-                // putting the browser back on every ready would take it out of the tree and return it on
-                // an ordinary page reload, and a browser taken out of the tree is the empty rectangle
-                // above.
-                val late = !pageSpoke && frame?.componentCount == 1 && frame?.getComponent(0) !== webview?.component
-                pageSpoke = true
-                if (late) webview?.component?.let { show(it) }
+                ApplicationManager.getApplication().invokeLater({ pageReady() }, ModalityState.any())
                 // Whatever the page already has: after a reload of the page alone (the conversations
                 // outlive it now) only the tail is worth sending.
-                // A reload has no hierarchy change of its own. Read the current state on the EDT,
-                // alongside the hierarchy listener, so a delayed ready cannot undo a newer hide.
-                ApplicationManager.getApplication().invokeLater({ sendPanelVisibility() }, ModalityState.any())
                 hub.attach(client.id, seenSequences(payload))
                 sendDrafts()
                 sendDockAnchor()
@@ -1302,6 +1348,21 @@ internal class ClaudePanel(
                 }
             },
         )
+    }
+
+    /** The page has said that it is there. On the IDE's thread: what the frame shows is decided nowhere else. */
+    private fun pageReady() {
+        if (alive.isDisposed) return
+
+        // Back from the notice, for a page that took its time rather than never came. Only then: putting the
+        // browser back on every ready would take it out of the tree and return it on an ordinary page reload,
+        // and a browser taken out of the tree is an empty rectangle (see [frame]).
+        val late = !pageSpoke && shown(BorderLayout.CENTER) !== webview?.component
+        pageSpoke = true
+        if (late) webview?.component?.let { show(it) }
+        // A reload has no hierarchy change of its own. Read the current state here, alongside the hierarchy
+        // listener, so a delayed ready cannot undo a newer hide.
+        sendPanelVisibility()
     }
 
     private fun sendPanelVisibility() {

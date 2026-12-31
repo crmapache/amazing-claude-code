@@ -19,6 +19,9 @@ import java.awt.Cursor
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.net.URI
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JComponent
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -142,6 +145,10 @@ private const val HEAL_SETTLE_MS = 250
 /** How long after the mouse has stopped we ask for a frame - see [WebviewHost.scheduleHoverFrame]. */
 private const val HOVER_SETTLE_MS = 80
 
+/** What the page is asked to say, and the call that asks it to - see [PageChannel.check]. */
+private const val ANSWER = "here"
+private const val ASK_CALL = "window.__accSend && window.__accSend('$ANSWER');"
+
 /**
  * How long after the page's process died it is loaded again - see [WebviewHost.pageDied]. Not from inside
  * the browser's own report of the death: reloading right there is how Electron crashed on the same event,
@@ -191,29 +198,39 @@ internal class WebviewHost(
     private val crashes = PageCrashes()
 
     /**
-     * Messages that have not yet travelled into the page: both those accumulated before it was ready
-     * (otherwise the agent's first events fly into nothing - the receiver is not declared yet) and those
-     * gathered into a batch over the last frame.
+     * Where the page is loaded from. Kept here because asking the browser for it is a question to another
+     * process that waits for the answer with no deadline: asked before every batch, only to name the script's
+     * source, it is what froze the IDE (see [PageChannel]).
      */
-    private val outbox = ArrayDeque<String>()
-    private var pageReady = false
-    private var flushScheduled = false
+    private val pageUrl = startUrl()
+
+    /** Every call into the browser goes through here, and none is made on the caller's own thread. */
+    private val channel = PageChannel(
+        worker = AppExecutorUtil.createBoundedApplicationPoolExecutor("Amazing Claude Code browser calls", 1),
+        isAlive = { lifetime.isAlive },
+        deliver = ::deliver,
+        ask = { browser.cefBrowser.executeJavaScript(ASK_CALL, pageUrl, 0) },
+        reload = { browser.cefBrowser.reload() },
+        onStall = BrowserLoss::stalled,
+    )
 
     /**
-     * Only one thread at a time may take the queue apart. There are two of them here: the timer and the
-     * one declaring the page ready - and without this lock they could take the queue apart at once and
-     * carry their batches into the page in reverse order. An agent's event arriving ahead of its
-     * predecessor is no longer a stutter but a scrambled feed.
+     * The browser and what belongs to it. Deliberately not under [lifetime]: that tree is taken apart on the
+     * IDE's thread, and these are let go of on the channel's (see [dispose]).
      */
-    private val flushLock = Any()
+    private val resources = Disposer.newDisposable("Amazing Claude Code panel browser resources")
+
+    /** Whether a whole frame has been asked for and its turn has not come yet - see [repaintWhole]. */
+    private val repaintWaiting = AtomicBoolean()
 
     // Created in init after their lifetime has been registered in the disposable tree.
+    private val stallWatch: ScheduledFuture<*>
     private val flushAlarm: Alarm
     private val healAlarm: Alarm
     private val hoverAlarm: Alarm
     private val reloadAlarm: Alarm
 
-    /** When a whole frame was last asked to be redrawn - see [heal]. */
+    /** When a whole frame was last asked to be redrawn - see [heal]. Known to the channel's thread alone. */
     private var lastHealAt = 0L
 
     /**
@@ -228,9 +245,16 @@ internal class WebviewHost(
 
     init {
         Disposer.register(parentDisposable, this)
+        stallWatch = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(
+            // A browser that has stopped is asked nothing: every question would be a call into a closed socket.
+            { if (!BrowserLoss.happened) channel.check() },
+            PageChannel.CHECK_PERIOD_SECONDS,
+            PageChannel.CHECK_PERIOD_SECONDS,
+            TimeUnit.SECONDS,
+        )
         Disposer.register(this, lifetime)
-        Disposer.register(lifetime, browser)
-        Disposer.register(lifetime, fromWebview)
+        Disposer.register(resources, browser)
+        Disposer.register(resources, fromWebview)
 
         flushAlarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, lifetime)
         healAlarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, lifetime)
@@ -256,9 +280,10 @@ internal class WebviewHost(
         }
 
         fromWebview.addHandler { payload: String ->
+            channel.heard()
             // Into the inbox, and the browser's thread is let go at once (see inbox). A message still in
             // the inbox when the panel closes is dropped, as one still in flight always was.
-            inbox.execute { if (lifetime.isAlive) onMessage(payload) }
+            if (payload != ANSWER) inbox.execute { if (lifetime.isAlive) onMessage(payload) }
             null
         }
 
@@ -273,13 +298,13 @@ internal class WebviewHost(
                  */
                 override fun onLoadStart(browser: CefBrowser?, frame: CefFrame?, transitionType: CefRequest.TransitionType?) {
                     if (frame?.isMain != true) return
-                    lifetime.ifAlive { synchronized(outbox) { pageReady = false } }
+                    channel.pageLoading()
                 }
 
                 override fun onLoadEnd(browser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
                     if (!frame.isMain) return
-                    thisLogger().info("Webview loaded: ${browser.url} (HTTP $httpStatusCode)")
-                    installBridge()
+                    thisLogger().info("Webview loaded: $pageUrl (HTTP $httpStatusCode)")
+                    channel.bridge(::installBridge)
                 }
             },
             browser.cefBrowser,
@@ -294,7 +319,9 @@ internal class WebviewHost(
 
         BrowserLoss.install()
         WebviewResources.register()
-        lifetime.ifAlive { browser.loadURL(startUrl()) }
+        // On the spot, unlike every later call: the browser behind it is made when the panel is first shown,
+        // and until then the platform only remembers the address.
+        browser.loadURL(pageUrl)
     }
 
     /**
@@ -371,7 +398,7 @@ internal class WebviewHost(
 
         lifetime.ifAlive {
             // The receiver died with the page: until the new one is in place, everything waits in the queue.
-            synchronized(outbox) { pageReady = false }
+            channel.pageLoading()
 
             val again = crashes.reloadAfterCrash()
             thisLogger().warn("The panel's page process ended ($status, code $errorCode); ${if (again) "loading it again" else "giving up"}")
@@ -382,7 +409,7 @@ internal class WebviewHost(
     }
 
     private fun reloadPage() {
-        lifetime.ifAlive { browser.cefBrowser.reload() }
+        channel.call { browser.cefBrowser.reload() }
     }
 
     /**
@@ -425,18 +452,13 @@ internal class WebviewHost(
         if (BrowserLoss.happened) return
 
         lifetime.ifAlive {
-            synchronized(outbox) {
-                outbox.addLast(json)
-                if (!pageReady || flushScheduled) return@ifAlive
-                flushScheduled = true
-            }
-            flushAlarm.addRequest(::flush, FLUSH_DELAY_MS)
+            if (channel.offer(json)) flushAlarm.addRequest({ channel.call(channel::flush) }, FLUSH_DELAY_MS)
         }
     }
 
     /** Open the browser's developer tools - there is no debugging the interface otherwise. */
     fun openDevTools() {
-        lifetime.ifAlive { browser.openDevtools() }
+        channel.call { browser.openDevtools() }
     }
 
     /**
@@ -503,10 +525,10 @@ internal class WebviewHost(
      * which Swing knows nothing about.
      */
     fun focus() {
-        lifetime.ifAlive {
-            browser.component.requestFocusInWindow()
-            browser.cefBrowser.setFocus(true)
-        }
+        if (!lifetime.isAlive) return
+
+        browser.component.requestFocusInWindow()
+        channel.call { browser.cefBrowser.setFocus(true) }
     }
 
     /**
@@ -520,106 +542,77 @@ internal class WebviewHost(
      */
     fun setZoom(scale: Double) {
         if (scale <= 0) return
-        lifetime.ifAlive { browser.zoomLevel = scale }
+        channel.call { browser.zoomLevel = scale }
     }
 
     /**
-     * Release queued messages after the lifetime has stopped callbacks and the resources are gone.
+     * Release the browser after the lifetime has stopped callbacks - on the channel's thread rather than on
+     * this one, which is the IDE's: letting go of the page's messages waits for the browser's answer (see
+     * PageChannel.release).
      */
     override fun dispose() {
-        synchronized(outbox) {
-            pageReady = false
-            flushScheduled = false
-            outbox.clear()
-        }
+        stallWatch.cancel(false)
+        channel.release { Disposer.dispose(resources) }
     }
 
     private fun installBridge() {
-        val installed = lifetime.ifAlive {
-            // The interface sends through window.__accSend and receives through window.__accReceive, which it
-            // declares itself. Readiness is announced with an event: the page may have rendered before the
-            // bridge was in place.
-            // __accChunk gathers a batch that arrived in parts (see receiveCalls): the parts come in order
-            // over the same channel, and their numbers let the page detect a missing part. The buffer lives
-            // in the page itself and disappears with it - an unsent tail after a reload has nothing to glue
-            // itself to.
-            val bridge = """
-                window.__accSend = function (payload) {
-                    ${fromWebview.inject("payload")}
-                };
-                window.__accLost = function (reason, expected, got) {
-                    window.__accParts = null;
-                    // One broken batch, one word about it. Every part after the one that went missing arrives
-                    // to a buffer that is no longer there and would say so again - three warnings in the log
-                    // and three lines in the ring buffer for a single mishap, pushing out the very context the
-                    // buffer is kept for. The next batch to begin at its first part says its own piece.
-                    if (window.__accLostSaid) return;
-                    window.__accLostSaid = true;
-                    if (window.__accSend) {
-                        window.__accSend(JSON.stringify({
-                            type: 'channelLoss', reason: reason, expected: expected, got: got
-                        }));
-                    }
-                };
-                window.__accChunk = function (part, index, total) {
-                    if (index === 0) {
-                        window.__accParts = [];
-                        window.__accLostSaid = false;
-                    }
-                    var parts = window.__accParts;
-                    if (!parts || parts.length !== index) {
-                        window.__accLost('order', parts ? parts.length : -1, index);
-                        return;
-                    }
-                    parts.push(part);
-                    if (index + 1 < total) return;
-                    window.__accParts = null;
-                    var joined = parts.join('');
-                    var batch;
-                    try {
-                        batch = JSON.parse(joined);
-                    } catch (error) {
-                        window.__accLost('parse', total, joined.length);
-                        return;
-                    }
-                    if (window.__accReceive) window.__accReceive(batch);
-                };
-                window.dispatchEvent(new Event('acc:ready'));
-            """.trimIndent()
-
-            browser.cefBrowser.executeJavaScript(bridge, browser.cefBrowser.url, 0)
-
-            synchronized(outbox) { pageReady = true }
-        }
-        if (!installed) return
-        // Do not take flushLock while holding the lifetime lock: flush takes them in the reverse order.
-        flush()
-    }
-
-    /**
-     * Hand the page everything that has accumulated.
-     *
-     * The batch is limited by weight and message count: a past conversation's replay arrives all at once,
-     * and the interface finds it easier to parse in portions rather than whole. The remainder travels as the
-     * next batch within the same trip, without extra waiting. The string's own length is handled by
-     * receiveCalls - it is what cuts it into parts.
-     */
-    private fun flush() {
-        synchronized(flushLock) {
-            while (true) {
-                val batch = synchronized(outbox) {
-                    flushScheduled = false
-                    if (!pageReady || outbox.isEmpty()) return
-                    batchOf(outbox)
+        // The interface sends through window.__accSend and receives through window.__accReceive, which it
+        // declares itself. Readiness is announced with an event: the page may have rendered before the
+        // bridge was in place.
+        // __accChunk gathers a batch that arrived in parts (see receiveCalls): the parts come in order
+        // over the same channel, and their numbers let the page detect a missing part. The buffer lives
+        // in the page itself and disappears with it - an unsent tail after a reload has nothing to glue
+        // itself to.
+        val bridge = """
+            window.__accSend = function (payload) {
+                ${fromWebview.inject("payload")}
+            };
+            window.__accLost = function (reason, expected, got) {
+                window.__accParts = null;
+                // One broken batch, one word about it. Every part after the one that went missing arrives
+                // to a buffer that is no longer there and would say so again - three warnings in the log
+                // and three lines in the ring buffer for a single mishap, pushing out the very context the
+                // buffer is kept for. The next batch to begin at its first part says its own piece.
+                if (window.__accLostSaid) return;
+                window.__accLostSaid = true;
+                if (window.__accSend) {
+                    window.__accSend(JSON.stringify({
+                        type: 'channelLoss', reason: reason, expected: expected, got: got
+                    }));
                 }
-                if (!lifetime.ifAlive { deliver(batch) }) return
-            }
-        }
+            };
+            window.__accChunk = function (part, index, total) {
+                if (index === 0) {
+                    window.__accParts = [];
+                    window.__accLostSaid = false;
+                }
+                var parts = window.__accParts;
+                if (!parts || parts.length !== index) {
+                    window.__accLost('order', parts ? parts.length : -1, index);
+                    return;
+                }
+                parts.push(part);
+                if (index + 1 < total) return;
+                window.__accParts = null;
+                var joined = parts.join('');
+                var batch;
+                try {
+                    batch = JSON.parse(joined);
+                } catch (error) {
+                    window.__accLost('parse', total, joined.length);
+                    return;
+                }
+                if (window.__accReceive) window.__accReceive(batch);
+            };
+            window.dispatchEvent(new Event('acc:ready'));
+        """.trimIndent()
+
+        browser.cefBrowser.executeJavaScript(bridge, pageUrl, 0)
     }
 
     private fun deliver(batch: List<String>) {
         for (call in receiveCalls(batch)) {
-            browser.cefBrowser.executeJavaScript(call, browser.cefBrowser.url, 0)
+            browser.cefBrowser.executeJavaScript(call, pageUrl, 0)
         }
 
         heal()
@@ -640,10 +633,9 @@ internal class WebviewHost(
      * of "until you touch the panel", and on a quiet panel this work does not happen at all.
      */
     private fun heal() {
-        lifetime.ifAlive {
-            val now = System.currentTimeMillis()
-            if (now - lastHealAt >= HEAL_PERIOD_MS) repaintWhole()
+        if (System.currentTimeMillis() - lastHealAt >= HEAL_PERIOD_MS) repaintNow()
 
+        lifetime.ifAlive {
             healAlarm.cancelAllRequests()
             healAlarm.addRequest(::repaintWhole, HEAL_SETTLE_MS)
         }
@@ -675,17 +667,23 @@ internal class WebviewHost(
     /**
      * The same thing, but for an outside reason: we came back to the IDE's window - and the frame there
      * may have been left torn since last time.
+     *
+     * Asked for on the IDE's own thread, so it only leaves a word here. A window switched back and forth asks
+     * again and again, and the frames that have not been drawn yet are one frame.
      */
     fun repaintWhole() {
         if (BrowserLoss.happened) return
 
-        lifetime.ifAlive {
-            lastHealAt = System.currentTimeMillis()
-            if (browser.isOffScreenRendering) browser.cefBrowser.invalidate()
-            // One invalidate does not fix everything: the band may have stayed in the frame the IDE already
-            // holds on its side. repaint() is safe from any thread.
-            browser.component.repaint()
-        }
+        channel.callOnce(repaintWaiting, ::repaintNow)
+    }
+
+    /** Always on the channel's thread. */
+    private fun repaintNow() {
+        lastHealAt = System.currentTimeMillis()
+        if (browser.isOffScreenRendering) browser.cefBrowser.invalidate()
+        // One invalidate does not fix everything: the band may have stayed in the frame the IDE already
+        // holds on its side. repaint() is safe from any thread.
+        browser.component.repaint()
     }
 
     /** Vite's dev server address, if the panel was asked to load from it rather than from the plugin's resources. */

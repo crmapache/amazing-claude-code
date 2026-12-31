@@ -8,6 +8,7 @@ import com.intellij.openapi.util.Disposer
 import io.github.crmapache.amazingclaudecode.feedback.DiagnosticsLog
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.cef.CefApp
 
 /**
@@ -40,6 +41,18 @@ internal object BrowserLoss {
     var happened = false
         private set
 
+    /** How many panels have a page that has been silent for too long - see [stalled]. */
+    private val stalledPanels = AtomicInteger()
+
+    /**
+     * Whether the browser has stopped answering while still being there. Unlike [happened], this can pass.
+     *
+     * One silent page speaks for all the panels, because one browser serves every page in the IDE. It may be that
+     * page's own trouble, and then the others only wait in vain for it to pass - but a new page built meanwhile
+     * asks the browser questions on the IDE's own thread and waits for the answers, which could freeze the IDE.
+     */
+    val unresponsive: Boolean get() = stalledPanels.get() > 0
+
     private val watchers = CopyOnWriteArrayList<() -> Unit>()
 
     /**
@@ -60,13 +73,28 @@ internal object BrowserLoss {
     }
 
     /**
-     * Hear about it on the IDE's own thread - at once, if it has already happened. A panel opened after
-     * the fact would otherwise sit waiting for news that came before it.
+     * Hear on the IDE's own thread that the browser has stopped, no longer answers or answers again - at
+     * once, if there is something to hear already. A panel opened after the fact would otherwise sit waiting
+     * for news that came before it.
      */
-    fun watch(parent: Disposable, onStopped: () -> Unit) {
-        watchers.add(onStopped)
-        Disposer.register(parent) { watchers.remove(onStopped) }
-        if (happened) tell(listOf(onStopped))
+    fun watch(parent: Disposable, onChange: () -> Unit) {
+        watchers.add(onChange)
+        Disposer.register(parent) { watchers.remove(onChange) }
+        if (happened || unresponsive) tell(listOf(onChange))
+    }
+
+    /**
+     * A panel's page has been silent for too long, or has spoken after all (see PageChannel.check). Counted
+     * rather than noted: one panel's page speaking says nothing of another's.
+     */
+    internal fun stalled(now: Boolean) {
+        val changed = if (now) stalledPanels.incrementAndGet() == 1 else stalledPanels.decrementAndGet() == 0
+        if (!changed || happened) return
+
+        val news = if (now) "no longer answers" else "answers again"
+        LOG.warn("The IDE's embedded browser $news")
+        DiagnosticsLog.note(DiagnosticsLog.PANEL, "embedded browser $news")
+        tell(watchers.toList())
     }
 
     /**
@@ -90,7 +118,7 @@ internal object BrowserLoss {
         application.invokeLater(
             {
                 for (watcher in whom) {
-                    runCatching(watcher).onFailure { LOG.warn("A panel could not take the news of the browser stopping", it) }
+                    runCatching(watcher).onFailure { LOG.warn("A panel could not take the news of the browser", it) }
                 }
             },
             ModalityState.any(),
