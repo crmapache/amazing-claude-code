@@ -1858,7 +1858,7 @@ const listenToPanel = () => {
     if (message?.type === 'openFile') {
       const at = [message.line, message.column].filter(Boolean).join(':')
       const to = [message.endLine, message.endColumn].filter(Boolean).join(':')
-      console.info('openFile', message.path, [at, to].filter(Boolean).join('-') || message.find || '')
+      console.info('openFile', message.path, [at, to].filter(Boolean).join('-') || message.section || message.find || '')
     }
 
     // The picture of the statistics screen: in the IDE the shell writes it into the downloads folder,

@@ -896,6 +896,7 @@ internal class ClaudePanel(
                     column = whole("column"),
                     endLine = whole("endLine"),
                     endColumn = whole("endColumn"),
+                    section = field("section"),
                     find = field("find"),
                 ),
                 missing = {
