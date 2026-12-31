@@ -6,6 +6,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.util.registry.Registry
 import com.intellij.openapi.wm.IdeGlassPaneUtil
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
@@ -114,9 +115,8 @@ private fun splitKeepingPairs(text: String, size: Int): List<String> {
 }
 
 /**
- * How long we wait before handing over what has accumulated. A frame lasts about that long: there is
- * nowhere to redraw the interface more often anyway, and a delay of one sixtieth of a second is
- * indistinguishable from instant to the eye.
+ * How long we wait before handing over what has accumulated. Shorter than a frame of the panel (see
+ * [frameRate]), and a delay of one sixtieth of a second is indistinguishable from instant to the eye.
  */
 private const val FLUSH_DELAY_MS = 16
 
@@ -155,6 +155,24 @@ private const val ASK_CALL = "window.__accSend && window.__accSend('$ANSWER');"
  * and a moment lets the dead process be cleared away first.
  */
 private const val RELOAD_DELAY_MS = 500
+
+/**
+ * The most frames a second the page may hand over to the IDE.
+ *
+ * Every frame is a repaint on the IDE's own thread, the one that also takes the keys, and all the IDE's
+ * windows share it. Since 2026.3 the platform allows 120, and any endless animation reaches that, however
+ * small: two panels with one pulsing dot each kept the thread 94% busy, and typing in the editor fell behind.
+ *
+ * The builder is enough. In 2026.2 an out-of-process browser never receives the number, neither this one nor
+ * the registry's, but it draws 30 by itself.
+ */
+private const val MAX_FRAME_RATE = 30
+
+/** The IDE's own setting for the same limit: Help | Find Action, Registry. */
+private const val FRAME_RATE_KEY = "ide.browser.jcef.osr.framerate"
+
+/** The frame rate for the panel, given the IDE's own: a lower one somebody chose stands, zero is no choice. */
+internal fun frameRate(ofIde: Int): Int = if (ofIde in 1..MAX_FRAME_RATE) ofIde else MAX_FRAME_RATE
 
 /**
  * The embedded browser plus the message channel between the interface and the shell.
@@ -441,7 +459,7 @@ internal class WebviewHost(
     /**
      * Send a message into the interface. The order is kept even while the page is still loading.
      *
-     * It does not travel at once: messages accumulate and are handed over as a batch once per frame. The
+     * It does not travel at once: messages accumulate and go as a batch (see [FLUSH_DELAY_MS]). The
      * agent runs with partial messages, that is, during an answer events pour in by the dozen per
      * second, and every separate trip into the page is both a call across a process boundary and a task
      * of its own in the browser, which it can no longer merge with its neighbours: as many messages, as
@@ -730,7 +748,9 @@ internal class WebviewHost(
             // No setOffScreenRendering here, neither way: the builder already takes offscreen from the IDE's
             // registry (ide.browser.jcef.osr.enabled, on by default). An in-process JCEF would honour `false`
             // and draw the browser over undocked tool windows, and `true` throws when that key is off.
-            return JBCefBrowser.createBuilder().build()
+            return JBCefBrowser.createBuilder()
+                .setWindowlessFramerate(frameRate(Registry.intValue(FRAME_RATE_KEY, MAX_FRAME_RATE)))
+                .build()
         }
 
         /**

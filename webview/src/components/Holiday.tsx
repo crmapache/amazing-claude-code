@@ -1,3 +1,4 @@
+import { useResting } from '../hooks/useResting'
 import s from './holiday.module.css'
 
 /**
@@ -9,6 +10,13 @@ import s from './holiday.module.css'
  * is shared with the phone (mobile/screens/Thread.tsx), and a phone snowed on through a shared component
  * would be a decoration nobody asked for on a screen with its own header and its own composer.
  */
+
+/**
+ * How long the ornaments keep moving with nobody's hand in the panel - the same half a minute as the calling
+ * tabs in Header.tsx, and for the same reason (see useResting). Nothing that happens in the feed wakes them:
+ * they carry no news. Each of the two asks for itself, so that going to rest does not redraw App.
+ */
+const REST_AFTER_MS = 30_000
 
 /** One tile of the swag, in the SVG's own units. The bulbs hang off the dip in the middle of it. */
 const SPAN = 72
@@ -44,35 +52,39 @@ const DELAYS = [0, -0.5, -1.1, -0.3, -1.7, -0.9, -2.2, -1.4, -0.7, -2.6, -1.9]
  * panel is a narrow tool window or half a monitor, while one path scaled to the width would flatten
  * into a straight line on a wide panel.
  */
-export const Garland = () => (
-  <div className={s.garland} aria-hidden="true">
-    <svg className={s.wire} width="100%" height="15">
-      <defs>
-        <pattern id="acc-garland-wire" width={SPAN} height="15" patternUnits="userSpaceOnUse">
-          <path
-            d={`M0 2 Q ${SPAN / 2} 12 ${SPAN} 2`}
-            fill="none"
-            stroke="var(--acc-line-hover)"
-            strokeWidth="1.4"
-          />
-        </pattern>
-      </defs>
-      <rect width="100%" height="15" fill="url(#acc-garland-wire)" />
-    </svg>
+export const Garland = () => {
+  const resting = useResting(REST_AFTER_MS, 0, true)
 
-    {Array.from({ length: BULBS }, (_, index) => (
-      <span
-        key={index}
-        className={s.bulb}
-        style={{
-          left: `${SPAN / 2 + index * SPAN - 2.5}px`,
-          color: COLOURS[index % COLOURS.length],
-          animationDelay: `${DELAYS[index % DELAYS.length]}s`,
-        }}
-      />
-    ))}
-  </div>
-)
+  return (
+    <div className={s.garland} data-resting={resting || undefined} aria-hidden="true">
+      <svg className={s.wire} width="100%" height="15">
+        <defs>
+          <pattern id="acc-garland-wire" width={SPAN} height="15" patternUnits="userSpaceOnUse">
+            <path
+              d={`M0 2 Q ${SPAN / 2} 12 ${SPAN} 2`}
+              fill="none"
+              stroke="var(--acc-line-hover)"
+              strokeWidth="1.4"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="15" fill="url(#acc-garland-wire)" />
+      </svg>
+
+      {Array.from({ length: BULBS }, (_, index) => (
+        <span
+          key={index}
+          className={s.bulb}
+          style={{
+            left: `${SPAN / 2 + index * SPAN - 2.5}px`,
+            color: COLOURS[index % COLOURS.length],
+            animationDelay: `${DELAYS[index % DELAYS.length]}s`,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
 
 /**
  * left, size, seconds it takes to fall, and how far into the fall it already is.
@@ -102,20 +114,24 @@ const FLAKES = [
  * line of code. A flake that reaches the bottom of the feed is gone - see the note on .snow about the
  * drift that used to heap up there.
  */
-export const Snowfall = () => (
-  <div className={s.snow} aria-hidden="true">
-    {FLAKES.map((flake, index) => (
-      <span
-        key={index}
-        className={s.flake}
-        style={{
-          left: `${flake.left}%`,
-          width: `${flake.size}px`,
-          height: `${flake.size}px`,
-          animationDuration: `${flake.fall}s`,
-          animationDelay: `${flake.delay}s`,
-        }}
-      />
-    ))}
-  </div>
-)
+export const Snowfall = () => {
+  const resting = useResting(REST_AFTER_MS, 0, true)
+
+  return (
+    <div className={s.snow} data-resting={resting || undefined} aria-hidden="true">
+      {FLAKES.map((flake, index) => (
+        <span
+          key={index}
+          className={s.flake}
+          style={{
+            left: `${flake.left}%`,
+            width: `${flake.size}px`,
+            height: `${flake.size}px`,
+            animationDuration: `${flake.fall}s`,
+            animationDelay: `${flake.delay}s`,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
