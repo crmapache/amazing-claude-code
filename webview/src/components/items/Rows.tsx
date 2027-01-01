@@ -8,7 +8,8 @@ import { limitWindowName } from '../../feed/usage'
 import { carryOnShown } from '../../feed/carryOn'
 import { fastReasonText } from '../../feed/fastMode'
 import { useNow } from '../../hooks/useNow'
-import { useT } from '../../i18n'
+import { clockOnly } from '../../scenarios/moments'
+import { useLocale, useT } from '../../i18n'
 import type { Dict } from '../../i18n/en'
 import type {
   CheckpointItem,
@@ -430,10 +431,6 @@ const untilReset = (resetsAt: number | undefined, now: number): string | null =>
   return `${hours}h ${minutes % 60}m`
 }
 
-/** The reset time as a clock reading: what one compares against one's own day. */
-const resetClock = (resetsAt: number): string =>
-  new Date(resetsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-
 /**
  * The subscription limit ran out (see LimitItem). Deliberately not red: nothing has broken.
  *
@@ -444,6 +441,7 @@ const resetClock = (resetsAt: number): string =>
  */
 export const LimitRow = ({ item }: { item: LimitItem }) => {
   const t = useT()
+  const locale = useLocale()
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -465,7 +463,7 @@ export const LimitRow = ({ item }: { item: LimitItem }) => {
         {item.state === 'extra' ? t.feed.limit.extra(named) : t.feed.limit.waiting(named)}
       </span>
       {item.state === 'waiting' && item.resetsAt !== undefined && left ? (
-        <span className={s.limitWhen}>{t.feed.limit.resetAt(resetClock(item.resetsAt), left)}</span>
+        <span className={s.limitWhen}>{t.feed.limit.resetAt(clockOnly(item.resetsAt, locale), left)}</span>
       ) : null}
       <div className={s.spacer} />
     </div>
@@ -493,6 +491,7 @@ export const CarryOnRow = ({
   onCancel?: () => void
 }) => {
   const t = useT()
+  const locale = useLocale()
   // The moment is the IDE's clock, so it is measured against the IDE's clock - a phone's runs apart (see useNow).
   const clockNow = useNow()
   const [now, setNow] = useState(clockNow)
@@ -505,7 +504,7 @@ export const CarryOnRow = ({
 
   if (!carryOnShown(carryOn, running, now)) return null
 
-  const clock = resetClock(carryOn.at)
+  const clock = clockOnly(carryOn.at, locale)
 
   return (
     <div className={s.carryOn}>

@@ -10,6 +10,8 @@ import { daysBetween } from './timetable'
  * Here rather than on either screen because the panel and the phone both draw the list, and a second copy
  * of the formatting is what makes one of them say "5 Sep, 03:00" and the other "9/5/26, 3:00 AM".
  *
+ * The lists of conversations, the feed and the settings write their times with these as well.
+ *
  * The formatters are built once per language and kept. Building one costs orders of magnitude more than
  * using it, and this is called for every run on the screen on every redraw of a list that redraws whenever
  * anything moves.
