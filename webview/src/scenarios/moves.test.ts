@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { en } from '../i18n/en'
 import { ru } from '../i18n/ru'
-import { limitText, moveText } from './moves'
+import { clockOf, limitText, moveText } from './moves'
 
 /**
  * The panel's own lines in a run's timeline: the run moved to another account, or waits out a limit.
@@ -23,7 +23,7 @@ describe('moveText', () => {
     const text = moveText(en, { reason: 'limit', from: 'Main', to: '', waits: true, window: 'five_hour', until: resets }, 'en')
 
     expect(text).toContain('no other account has room')
-    expect(text).toContain('23:20')
+    expect(text).toContain(clockOf(resets, 'en'))
   })
 
   /** A refusal nothing said the end of: the run still waits, and the sentence does not promise a time. */
@@ -67,7 +67,14 @@ describe('limitText', () => {
     const until = new Date(2026, 9, 8, 23, 20).getTime()
 
     expect(limitText(en, { account: 'Main', window: 'seven_day', until }, 'en')).toBe(
-      'The weekly limit of Main ran out - the run goes on by itself at 23:20',
+      `The weekly limit of Main ran out - the run goes on by itself at ${clockOf(until, 'en')}`,
     )
   })
+})
+
+it('writes the hour the way the language of the panel does, whatever the browser speaks', () => {
+  const evening = new Date(2026, 9, 8, 23, 20).getTime()
+
+  expect(clockOf(evening, 'en')).toMatch(/^11:20\sPM$/)
+  expect(clockOf(evening, 'ru')).toBe('23:20')
 })

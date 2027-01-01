@@ -1,6 +1,5 @@
 import { useLocale, useT } from '../i18n'
 import type { UsageStatsConsent } from '../protocol'
-import { dayAndHour } from '../scenarios/moments'
 import c from './composer.module.css'
 import s from './sideMenu.module.css'
 
@@ -92,7 +91,7 @@ export const UsageScreen = ({
       </button>
 
       {on ? (
-        <span className={s.screenNote}>{lastSent > 0 ? t.usageStats.lastSent(dayAndHour(lastSent, locale)) : t.usageStats.notYet}</span>
+        <span className={s.screenNote}>{lastSent > 0 ? t.usageStats.lastSent(new Date(lastSent).toLocaleString(locale)) : t.usageStats.notYet}</span>
       ) : null}
 
       <div className={s.aboutList}>

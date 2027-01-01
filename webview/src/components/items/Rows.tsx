@@ -8,7 +8,6 @@ import { limitWindowName } from '../../feed/usage'
 import { carryOnShown } from '../../feed/carryOn'
 import { fastReasonText } from '../../feed/fastMode'
 import { useNow } from '../../hooks/useNow'
-import { clockOnly } from '../../scenarios/moments'
 import { useLocale, useT } from '../../i18n'
 import type { Dict } from '../../i18n/en'
 import type {
@@ -431,6 +430,10 @@ const untilReset = (resetsAt: number | undefined, now: number): string | null =>
   return `${hours}h ${minutes % 60}m`
 }
 
+/** The reset time as a clock reading: what one compares against one's own day. */
+const resetClock = (resetsAt: number, locale: string): string =>
+  new Date(resetsAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+
 /**
  * The subscription limit ran out (see LimitItem). Deliberately not red: nothing has broken.
  *
@@ -463,7 +466,7 @@ export const LimitRow = ({ item }: { item: LimitItem }) => {
         {item.state === 'extra' ? t.feed.limit.extra(named) : t.feed.limit.waiting(named)}
       </span>
       {item.state === 'waiting' && item.resetsAt !== undefined && left ? (
-        <span className={s.limitWhen}>{t.feed.limit.resetAt(clockOnly(item.resetsAt, locale), left)}</span>
+        <span className={s.limitWhen}>{t.feed.limit.resetAt(resetClock(item.resetsAt, locale), left)}</span>
       ) : null}
       <div className={s.spacer} />
     </div>
@@ -504,7 +507,7 @@ export const CarryOnRow = ({
 
   if (!carryOnShown(carryOn, running, now)) return null
 
-  const clock = clockOnly(carryOn.at, locale)
+  const clock = resetClock(carryOn.at, locale)
 
   return (
     <div className={s.carryOn}>

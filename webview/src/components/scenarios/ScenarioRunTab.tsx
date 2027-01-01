@@ -13,7 +13,6 @@ import {
   toldTokens,
   type StageStanding,
 } from '../../scenarios/timeline'
-import { dayAndHour } from '../../scenarios/moments'
 import { limitText, moveText } from '../../scenarios/moves'
 import { itemLabel, stageSize, stepPlace, type StepPlace } from '../../scenarios/places'
 import { roadOf, roadWidth } from '../../scenarios/roadmap'
@@ -229,7 +228,7 @@ export const ScenarioRunTab = ({
             {run.scenarioName}
             {mark ? <span className={s.runMark}>{mark}</span> : null}
           </span>
-          <span className={s.hint}>{t.scenarios.run.startedAt(dayAndHour(run.startedAt, locale))}</span>
+          <span className={s.hint}>{t.scenarios.run.startedAt(new Date(run.startedAt).toLocaleString(locale))}</span>
         </div>
         <span className={s.headSpace} />
 

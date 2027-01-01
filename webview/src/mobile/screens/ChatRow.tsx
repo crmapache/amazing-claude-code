@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { chatState, type ChatState, type SessionEntry } from '../projects'
 import { formatDuration } from '../../feed/tools'
-import { clockOnly } from '../../scenarios/moments'
 import m from '../mobile.module.css'
 import { useLocale, useT } from '../../i18n'
 import type { Dict } from '../../i18n/en'
@@ -223,7 +222,11 @@ const stateLine = (t: Dict, session: SessionEntry, state: ChatState, now: number
     return since > 0 ? `${what} · ${formatDuration(Math.max(0, now - since))}` : what
   }
 
-  if (state === 'done') return session.since > 0 ? `${words.done} · ${clockOnly(session.since, locale)}` : words.done
+  if (state === 'done') return session.since > 0 ? `${words.done} · ${clock(session.since, locale)}` : words.done
 
   return ''
 }
+
+/** The wall-clock time a turn ended, on the machine it ended on - "14:02". */
+const clock = (at: number, locale: string): string =>
+  new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
