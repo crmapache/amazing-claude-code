@@ -1669,9 +1669,18 @@
  * colour (CHIP_STYLE in composerDom.ts - file, image, directory, command, link, quote, paste), the button's
  * glyph already inherits it, and so a translucent currentColor gives on every chip simply a brighter
  * version of that chip's own colour instead of one and the same grey smudge over all of them.
+ *
+ * The buttons live in the chip's shadow root (see renderChipNode), so they are reached through ::part, and
+ * nothing of the page's own button rules gets there: what base.css gives every button is restated here.
  */
-.tokenRemove,
-.tokenExpand {
+.token::part(remove),
+.token::part(expand) {
+  font-family: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
   display: grid;
   place-items: center;
   flex: none;
@@ -1681,33 +1690,33 @@
   transition: background-color 80ms linear;
 }
 
-.tokenRemove:hover,
-.tokenExpand:hover {
+.token::part(remove):hover,
+.token::part(expand):hover {
   background-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 
-.tokenRemove:active,
-.tokenExpand:active {
+.token::part(remove):active,
+.token::part(expand):active {
   background-color: color-mix(in srgb, currentColor 34%, transparent);
 }
 
-.tokenRemove {
+.token::part(remove) {
   opacity: 0.6;
   font-size: 10px;
 }
 
-.tokenRemove:hover {
+.token::part(remove):hover {
   opacity: 1;
 }
 
 /* Unfolds a collapsed paste back into ordinary text. Quieter than the cross: deleting an attachment is
    wanted more often than changing one's mind about folding it up, and two equally noticeable buttons on one
    chip would compete for attention. */
-.tokenExpand {
+.token::part(expand) {
   opacity: 0.45;
 }
 
-.tokenExpand:hover {
+.token::part(expand):hover {
   opacity: 0.9;
 }
 
