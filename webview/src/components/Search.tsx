@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyToClipboard } from '../clipboard'
+import { shortId } from '../feed/shortId'
 import { describeWhen } from '../feed/when'
 import { chordWait, groupByChat, SEARCH_TABS, searchTabOfKey, snippetPieces, type SearchGroup, type SearchTab } from '../feed/search'
 import type { SearchHit, SearchProgressStep, SearchScope } from '../protocol'
 import { useHoverTarget } from '../hooks/useHoverTarget'
 import { useWheelScroll } from '../hooks/useWheelScroll'
 import { useFieldHistory } from '../hooks/useFieldHistory'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import type { Dict } from '../i18n/en'
 import { keyText, pageCaps } from '../panelKeys'
 import type { KeyCap } from './HotkeyCaps'
@@ -133,6 +134,7 @@ export const Search = ({
   onDismiss,
 }: SearchProps) => {
   const t = useT()
+  const locale = useLocale()
   const window_ = useRef<HTMLDivElement | null>(null)
   const list = useRef<HTMLDivElement | null>(null)
   const input = useRef<HTMLInputElement | null>(null)
@@ -446,7 +448,9 @@ export const Search = ({
                     <div className={s.groupHead}>
                       <span className={s.groupTitle}>{group.title}</span>
                       <span className={s.groupMeta}>
-                        {describeWhen(group.at)} · {t.history.messages(group.messages)}
+                        {/* No time when the transcript kept none (see SearchHit.at) - zero would read as 1970. */}
+                        {group.at > 0 ? `${describeWhen(group.at, locale, t.scenarios.when)} · ` : ''}
+                        {shortId(group.conversationId)} · {t.history.messages(group.messages)}
                       </span>
                       <span className={s.groupRule} />
                     </div>
@@ -559,6 +563,7 @@ interface HitRowProps {
  */
 const HitRow = ({ hit, index, selected, withTime, unfolded, onUnfold, onPick }: HitRowProps) => {
   const t = useT()
+  const locale = useLocale()
   const pieces = useMemo(() => snippetPieces(hit.snippet, hit.spans), [hit])
   const speaker = hit.speaker === 'you' ? t.search.you : CLAUDE_LABEL
 
@@ -584,7 +589,7 @@ const HitRow = ({ hit, index, selected, withTime, unfolded, onUnfold, onPick }: 
             <span className={s.hitMeta}>
               {hit.truncated ? <span>{t.search.chars(hit.text.length, hit.length)}</span> : null}
               {hit.truncated && hit.at > 0 ? <span className={s.metaDot}>·</span> : null}
-              {hit.at > 0 ? <span>{describeWhen(hit.at)}</span> : null}
+              {hit.at > 0 ? <span>{describeWhen(hit.at, locale, t.scenarios.when)}</span> : null}
             </span>
           </>
         ) : (
@@ -592,7 +597,7 @@ const HitRow = ({ hit, index, selected, withTime, unfolded, onUnfold, onPick }: 
             <span className={s.snippet}>
               {pieces.map((piece, at) => (piece.hit ? <mark key={at}>{piece.text}</mark> : <span key={at}>{piece.text}</span>))}
             </span>
-            {withTime && hit.at > 0 ? <span className={s.hitMeta}>{describeWhen(hit.at)}</span> : null}
+            {withTime && hit.at > 0 ? <span className={s.hitMeta}>{describeWhen(hit.at, locale, t.scenarios.when)}</span> : null}
           </>
         )}
         {hit.reason ? (

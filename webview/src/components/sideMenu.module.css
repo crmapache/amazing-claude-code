@@ -756,6 +756,9 @@
 .historyMeta {
   font: 10.5px var(--acc-mono);
   color: var(--acc-fg-ghost);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A row that can be deleted: the button sits over its right edge and shows on hover or focus only. */

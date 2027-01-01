@@ -3,7 +3,7 @@ import { describeWhen } from '../feed/when'
 import type { RemoteDevice } from '../protocol'
 import { QrCode } from './QrCode'
 import s from './sideMenu.module.css'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import type { Dict } from '../i18n/en'
 import { useFieldHistory } from '../hooks/useFieldHistory'
 
@@ -112,6 +112,7 @@ export const Remote = ({
   onAbout,
 }: RemoteProps) => {
   const t = useT()
+  const locale = useLocale()
   const [relay, setRelay] = useState(status.relay)
 
   /** Only so the countdown under the code moves - there is nothing else on this screen that ticks. */
@@ -248,7 +249,7 @@ export const Remote = ({
                     a phone keeps has no expiry, so the only thing that makes a stale one noticeable is
                     a list that says which of these has not been near this machine in a month. */}
                 <span className={s.deviceMeta}>
-                  {device.lastSeenAt > 0 ? `${device.fingerprint} · ${describeWhen(device.lastSeenAt)}` : device.fingerprint}
+                  {device.lastSeenAt > 0 ? `${device.fingerprint} · ${describeWhen(device.lastSeenAt, locale, t.scenarios.when)}` : device.fingerprint}
                 </span>
               </span>
               {/* Immediate, and it works while the phone is switched off: with the secret gone its frames
