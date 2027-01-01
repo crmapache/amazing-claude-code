@@ -21,6 +21,7 @@ const DAYS = new Map<string, Intl.DateTimeFormat>()
 const CLOCKS = new Map<string, Intl.DateTimeFormat>()
 const DATES = new Map<string, Intl.DateTimeFormat>()
 const DATES_WITH_YEAR = new Map<string, Intl.DateTimeFormat>()
+const DATES_IN_WORDS = new Map<string, Intl.DateTimeFormat>()
 
 const formatter = (
   kept: Map<string, Intl.DateTimeFormat>,
@@ -56,6 +57,10 @@ export const dayOnly = (at: number, locale: string): string =>
 /** "5 Sep 2026" - a day of another year, which the day alone would pass off as one of this year's. */
 export const dayAndYear = (at: number, locale: string): string =>
   formatter(DATES_WITH_YEAR, locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(at))
+
+/** "5 September" - the day inside a sentence: the short month ends in a full stop in half the languages. */
+export const dayInWords = (at: number, locale: string): string =>
+  formatter(DATES_IN_WORDS, locale, { day: 'numeric', month: 'long' }).format(new Date(at))
 
 /**
  * When a run started or ended, as the table of past runs writes it.

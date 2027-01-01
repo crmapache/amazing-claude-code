@@ -624,6 +624,7 @@ export const fr: Dict = {
         `${from} n’a pas pu prendre l’exécution, et aucun autre compte n’a de marge. L’exécution attend${clock ? ` et reprendra d’elle-même à ${clock}` : ''}.`,
       unfitResting: (account, clock) =>
         `${account} n’a pas pu prendre l’exécution, et aucun autre compte n’a de marge - l’exécution reprendra d’elle-même à ${clock}`,
+      clockOnDay: (clock, day) => `${clock} le ${day}`,
     },
     help: {
       button: 'Ce que sont les scénarios',

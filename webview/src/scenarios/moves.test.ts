@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { DICTIONARIES } from '../i18n/all'
 import { en } from '../i18n/en'
+import type { Locale } from '../i18n/locales'
 import { ru } from '../i18n/ru'
+import { dayInWords } from './moments'
 import { clockOf, limitText, moveText } from './moves'
 
 /**
@@ -20,7 +23,7 @@ describe('moveText', () => {
   })
 
   it('says until when the run waits when no account had room', () => {
-    const text = moveText(en, { reason: 'limit', from: 'Main', to: '', waits: true, window: 'five_hour', until: resets }, 'en')
+    const text = moveText(en, { reason: 'limit', from: 'Main', to: '', waits: true, window: 'five_hour', until: resets }, 'en', resets - 60_000)
 
     expect(text).toContain('no other account has room')
     expect(text).toContain(clockOf(resets, 'en'))
@@ -66,7 +69,7 @@ describe('limitText', () => {
   it('names the account, the window and the moment the run goes on', () => {
     const until = new Date(2026, 9, 8, 23, 20).getTime()
 
-    expect(limitText(en, { account: 'Main', window: 'seven_day', until }, 'en')).toBe(
+    expect(limitText(en, { account: 'Main', window: 'seven_day', until }, 'en', until - 60_000)).toBe(
       `The weekly limit of Main ran out - the run goes on by itself at ${clockOf(until, 'en')}`,
     )
   })
@@ -77,4 +80,32 @@ it('writes the hour the way the language of the panel does, whatever the browser
 
   expect(clockOf(evening, 'en')).toMatch(/^11:20\sPM$/)
   expect(clockOf(evening, 'ru')).toBe('23:20')
+})
+
+/** "At 23:20" over a weekly limit that resets in four days read as tonight. */
+describe('a wait that ends on another day', () => {
+  const until = new Date(2026, 9, 9, 0, 10).getTime()
+  const sameDay = new Date(2026, 9, 9, 0, 5).getTime()
+  const dayBefore = new Date(2026, 9, 8, 23, 50).getTime()
+
+  it.each(Object.keys(DICTIONARIES) as Locale[])('names the day in %s, and ends the sentence once', (locale) => {
+    const t = DICTIONARIES[locale]
+    const day = dayInWords(until, locale)
+    const limit = { account: 'Main', window: 'seven_day', until }
+    const move = { reason: 'limit', from: 'Main', to: '', waits: true, window: 'seven_day', until }
+
+    for (const reason of ['limit', 'unfit'] as const) {
+      expect(limitText(t, { ...limit, reason }, locale, dayBefore)).toContain(day)
+      expect(moveText(t, { ...move, reason }, locale, dayBefore)).toContain(day)
+      expect(moveText(t, { ...move, reason }, locale, dayBefore)).not.toMatch(/\.\.$/)
+      expect(limitText(t, { ...limit, reason }, locale, sameDay)).not.toContain(day)
+      expect(moveText(t, { ...move, reason }, locale, sameDay)).not.toContain(day)
+    }
+  })
+
+  it('reads as a sentence', () => {
+    expect(limitText(en, { account: 'Main', window: 'seven_day', until }, 'en', dayBefore)).toMatch(
+      /goes on by itself at 12:10\sAM on October 9$/,
+    )
+  })
 })

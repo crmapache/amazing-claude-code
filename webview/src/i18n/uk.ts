@@ -723,6 +723,7 @@ export const uk: Dict = {
         `Акаунт ${from} не зміг прийняти запуск, і на інших акаунтах місця немає. Запуск чекає${clock ? ` і сам продовжить о ${clock}` : ''}.`,
       unfitResting: (account, clock) =>
         `Акаунт ${account} не зміг прийняти запуск, і на інших місця немає - запуск сам продовжить о ${clock}`,
+      clockOnDay: (clock, day) => `${clock}, ${day}`,
     },
     help: {
       button: 'Що таке сценарії',
