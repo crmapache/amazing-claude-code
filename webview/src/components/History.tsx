@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
+import { shortId } from '../feed/shortId'
 import { describeWhen } from '../feed/when'
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import type { ClosedTab, HistoryDeleteOutcome, HistoryEntry } from '../protocol'
 import { Confirm } from './Confirm'
 import { ContextMenu } from './ContextMenu'
@@ -37,8 +38,11 @@ interface HistoryProps {
    */
   isOpen?: (id: string) => boolean
   /** Why the last delete did not happen, said above the list - null when it did, or nothing was deleted. */
-  refusal?: { title: string; outcome: HistoryDeleteOutcome } | null
+  refusal?: { id: string; title: string; outcome: HistoryDeleteOutcome } | null
 }
+
+/** A conversation named in a sentence about it: with the id, because several may wear the same title. */
+const named = ({ id, title }: { id: string; title: string }): string => [title, shortId(id)].filter(Boolean).join(' · ')
 
 /**
  * The project's past conversations. Claude Code keeps the list itself, so what was started in a terminal
@@ -60,6 +64,7 @@ export const History = ({
   refusal = null,
 }: HistoryProps) => {
   const t = useT()
+  const locale = useLocale()
   // Asked first: the press takes a whole conversation off the list, and the trash is the only way back.
   const [removing, setRemoving] = useState<HistoryEntry | null>(null)
   /** A row's right-click menu and where it was opened (see ContextMenu). */
@@ -96,7 +101,7 @@ export const History = ({
       {/* At the top, where the eye is after the press: the row it is about came back somewhere in the list. */}
       {refusal && refusal.outcome !== 'trashed' ? (
         <div className={`${s.cardError} ${s.choiceNote}`} role="status">
-          {refusal.outcome === 'open' ? t.history.deleteOpen(refusal.title) : t.history.deleteRefused(refusal.title)}
+          {refusal.outcome === 'open' ? t.history.deleteOpen(named(refusal)) : t.history.deleteRefused(named(refusal))}
         </div>
       ) : null}
 
@@ -119,7 +124,13 @@ export const History = ({
             >
               <span className={s.historyTitle}>{tab.name}</span>
               <span className={s.historyMeta}>
-                {[describeWhen(tab.closedAt), tab.kind === 'fork' ? t.history.fork : ''].filter(Boolean).join(' · ')}
+                {[
+                  describeWhen(tab.closedAt, locale, t.scenarios.when),
+                  shortId(tab.conversationId ?? ''),
+                  tab.kind === 'fork' ? t.history.fork : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             </button>
           ))}
@@ -163,6 +174,7 @@ export const History = ({
         <Confirm
           title={t.history.deleteTitle}
           subject={removing.title}
+          id={shortId(removing.id)}
           note={t.history.deleteNote}
           confirmLabel={t.history.delete}
           onConfirm={() => {
@@ -193,10 +205,11 @@ const Entry = ({
   onRenamed: (name: string | null) => void
 }) => {
   const t = useT()
+  const locale = useLocale()
 
   const meta = (
     <span className={s.historyMeta}>
-      {describeWhen(entry.updatedAt)} · {t.history.messages(entry.messages)}
+      {describeWhen(entry.updatedAt, locale, t.scenarios.when)} · {shortId(entry.id)} · {t.history.messages(entry.messages)}
     </span>
   )
 

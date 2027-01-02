@@ -124,6 +124,21 @@ class WebviewHostTest {
         assertTrue(outbox.isEmpty())
     }
 
+    /** The platform's own 120 took the IDE's thread whole, and typing in the editor fell behind. */
+    @Test
+    fun `the panel draws no more than thirty frames a second`() {
+        assertEquals(30, frameRate(120))
+        assertEquals(30, frameRate(31))
+    }
+
+    @Test
+    fun `a lower rate chosen in the IDE stands, and none chosen is ours`() {
+        assertEquals(29, frameRate(29))
+        assertEquals(1, frameRate(1))
+        assertEquals(30, frameRate(0))
+        assertEquals(30, frameRate(-1))
+    }
+
     /** A batch that travelled in one trip: that is how it is handed over almost always. */
     private fun single(batch: List<String>): String {
         val calls = receiveCalls(batch)

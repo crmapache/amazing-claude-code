@@ -722,6 +722,7 @@ export const ru: Dict = {
         `Аккаунт ${from} не смог принять прогон, и на других аккаунтах места нет. Прогон ждёт${clock ? ` и сам продолжит в ${clock}` : ''}.`,
       unfitResting: (account, clock) =>
         `Аккаунт ${account} не смог принять прогон, и на других места нет - прогон сам продолжит в ${clock}`,
+      clockOnDay: (clock, day) => `${clock}, ${day}`,
     },
     help: {
       button: 'Что такое сценарии',

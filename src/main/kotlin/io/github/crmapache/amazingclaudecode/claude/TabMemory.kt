@@ -7,7 +7,7 @@ import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.util.Disposer
 import com.intellij.util.Alarm
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -39,7 +39,8 @@ import kotlinx.serialization.json.putJsonArray
  * Written on every change rather than when the project closes, and that is the whole point of the
  * design: a close is the one moment of a crash that never comes. A change is remembered at once and put
  * on disk a moment later ([WRITE_DELAY_MS]), so a burst of changes - a tab opened, named, given a model -
- * is one write, and what is lost to a kill is at most the last fraction of a second.
+ * is one write, and what is lost to a kill is at most the last fraction of a second. The one change that does
+ * not wait is a new conversation's name: without it the tab is not brought back at all (see [remember]).
  *
  * The file is replaced whole through a sibling and a move, never written over in place: a process killed
  * halfway through a write in place leaves half a file, and half a file restores nothing.
@@ -163,18 +164,28 @@ internal class TabMemory(
      * Encoded here, on the caller's thread and at the moment of the change, rather than when the write
      * comes round: by then the project may be closing and the conversations already taken down, and a
      * list read off them in that state is a list of empty tabs written over the real one.
+     *
+     * [atOnce] puts it on disk before returning. For a new conversation's name: the CLI has the transcript on
+     * disk about a tenth of a second after saying it, and a kill within the delay would leave that transcript
+     * with no tab to come back in.
      */
-    fun remember(state: State) {
+    fun remember(state: State, atOnce: Boolean = false) {
         if (closed) return
 
         val text = encode(state)
         synchronized(this) {
-            if (text == pending || (pending == null && text == written)) return
+            if (pending == null && text == written) return
+            // Already waiting for its turn - which is not soon enough for what has to be there at once.
+            if (text == pending && !atOnce) return
             pending = text
         }
 
         alarm.cancelAllRequests()
-        alarm.addRequest(::flush, WRITE_DELAY_MS)
+        if (atOnce) {
+            flush()
+        } else {
+            alarm.addRequest(::flush, WRITE_DELAY_MS)
+        }
     }
 
     /**
@@ -226,11 +237,16 @@ internal class TabMemory(
         }
     }
 
+    /**
+     * Taken and written in one step: let go in between, a list taken here could be written after a newer one that
+     * another thread put on disk meanwhile, and would stand there until the next change.
+     */
     private fun flush() {
-        val text = synchronized(this) { pending.also { pending = null } } ?: return
-
         synchronized(this) {
+            val text = pending ?: return
+            pending = null
             if (text == written) return
+
             runCatching { replace(text) }
                 .onSuccess { written = text }
                 .onFailure { thisLogger().warn("The open tabs could not be remembered", it) }
@@ -244,7 +260,9 @@ internal class TabMemory(
 
         try {
             Files.move(next.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
+        } catch (_: FileSystemException) {
+            // Not every disk can do it in one step, and on Windows none can while somebody holds the file open - a
+            // virus scanner looking at what was written a moment before. The plain move gets through there.
             Files.move(next.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }

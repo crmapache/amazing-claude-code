@@ -230,6 +230,7 @@ const LiveRun = ({
   onStop: () => void
 }) => {
   const t = useT()
+  const locale = useLocale()
   const share = run.total > 0 ? Math.round((run.done / run.total) * 100) : 0
   const asks = run.state === 'blocked'
 
@@ -323,7 +324,7 @@ const LiveRun = ({
       {run.limit ? (
         <div className={s.limitWait}>
           <span className={s.limitWaitLabel}>{t.scenarios.run.limitLabel}</span>
-          <span className={s.limitWaitText}>{limitText(t, run.limit)}</span>
+          <span className={s.limitWaitText}>{limitText(t, run.limit, locale)}</span>
         </div>
       ) : null}
     </div>

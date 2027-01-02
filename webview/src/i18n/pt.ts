@@ -620,6 +620,7 @@ export const pt: Dict = {
         `${from} não conseguiu assumir a execução e nenhuma outra conta tem espaço. A execução espera${clock ? ` e continua sozinha às ${clock}` : ''}.`,
       unfitResting: (account, clock) =>
         `${account} não conseguiu assumir a execução e nenhuma outra conta tem espaço - a execução continua sozinha às ${clock}`,
+      clockOnDay: (clock, day) => `${clock} do dia ${day}`,
     },
     help: {
       button: 'O que são cenários',

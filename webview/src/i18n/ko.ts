@@ -616,6 +616,7 @@ export const ko: Dict = {
         `${from} 계정은 이 실행을 맡지 못했고, 다른 계정에도 여유가 없어요. ${clock ? `실행은 기다렸다가 ${clock}에 알아서 이어서 해요.` : '실행은 기다려요.'}`,
       unfitResting: (account, clock) =>
         `${account} 계정은 이 실행을 맡지 못했고 다른 계정에도 여유가 없어요 - ${clock}에 알아서 이어서 해요`,
+      clockOnDay: (clock, day) => `${day} ${clock}`,
     },
     help: {
       button: '시나리오란',

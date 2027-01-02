@@ -149,7 +149,7 @@ export interface ClosedTab {
   kind: 'chat' | 'fork' | 'panel'
   title: string
   closedAt: number
-  /** The conversation it held, if one was born in it - so a row of something open again can be left out. */
+  /** The conversation it held, if one was born in it - so its row can name it, and be left out once it is open again. */
   conversationId?: string
   /** For one of the panel's own tabs: its identifier on the strip (see isPanelTab in tabs.ts). */
   id?: string
@@ -2819,7 +2819,8 @@ export type WebviewMessage =
    *
    * `find` stands in for the line where there is no number to send: the CLI answers an edit with a
    * sentence rather than with a position, so what travels is the first line the edit added, and the place
-   * is looked up in the file on the other side.
+   * is looked up in the file on the other side. `section` is looked up there as well: the heading a markdown
+   * link named, `first-steps` for `## First steps`.
    */
   | {
       type: 'openFile'
@@ -2829,6 +2830,7 @@ export type WebviewMessage =
       /** The end of a range the reference named - then the editor selects it rather than only going there. */
       endLine?: number
       endColumn?: number
+      section?: string
       find?: string
     }
   /**

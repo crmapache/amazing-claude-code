@@ -618,6 +618,7 @@ export const ja: Dict = {
         `${from}ではこの実行を引き受けられず、ほかのアカウントにも余裕がありません。${clock ? `実行は待機し、${clock}に自動で再開します。` : '実行は待機します。'}`,
       unfitResting: (account, clock) =>
         `${account}ではこの実行を引き受けられず、ほかにも余裕がありません - ${clock}に自動で再開します`,
+      clockOnDay: (clock, day) => `${day} ${clock}`,
     },
     help: {
       button: 'シナリオとは',

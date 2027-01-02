@@ -637,6 +637,27 @@
   background: var(--acc-line);
 }
 
+/* A phone and a narrow panel: on one line the date, the id and the count leave the title a few letters. Two
+   lines for every group rather than only where the title is long, or the headings would differ in height. A grid
+   rather than a wrap: wrapped, the rule went to a third line under a long date. */
+@media (max-width: 480px) {
+  .groupHead {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(8px, 1fr);
+    row-gap: 2px;
+  }
+
+  .groupTitle {
+    grid-column: 1 / -1;
+  }
+
+  .groupMeta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .hit {
   /* The box the pill on a hovered row is placed in - see .openPill. */
   position: relative;

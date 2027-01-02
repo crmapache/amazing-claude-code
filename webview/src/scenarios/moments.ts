@@ -10,6 +10,8 @@ import { daysBetween } from './timetable'
  * Here rather than on either screen because the panel and the phone both draw the list, and a second copy
  * of the formatting is what makes one of them say "5 Sep, 03:00" and the other "9/5/26, 3:00 AM".
  *
+ * The lists of conversations write their dates with these as well (see describeWhen).
+ *
  * The formatters are built once per language and kept. Building one costs orders of magnitude more than
  * using it, and this is called for every run on the screen on every redraw of a list that redraws whenever
  * anything moves.
@@ -17,6 +19,9 @@ import { daysBetween } from './timetable'
 
 const DAYS = new Map<string, Intl.DateTimeFormat>()
 const CLOCKS = new Map<string, Intl.DateTimeFormat>()
+const DATES = new Map<string, Intl.DateTimeFormat>()
+const DATES_WITH_YEAR = new Map<string, Intl.DateTimeFormat>()
+const DATES_IN_WORDS = new Map<string, Intl.DateTimeFormat>()
 
 const formatter = (
   kept: Map<string, Intl.DateTimeFormat>,
@@ -44,6 +49,18 @@ export const dayAndHour = (at: number, locale: string): string =>
 /** "22:21" - the hour alone, for a day the row names in words. */
 export const clockOnly = (at: number, locale: string): string =>
   formatter(CLOCKS, locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at))
+
+/** "5 Sep" - the day alone, for a list that says the hour of today only (see describeWhen). */
+export const dayOnly = (at: number, locale: string): string =>
+  formatter(DATES, locale, { day: 'numeric', month: 'short' }).format(new Date(at))
+
+/** "5 Sep 2026" - a day of another year, which the day alone would pass off as one of this year's. */
+export const dayAndYear = (at: number, locale: string): string =>
+  formatter(DATES_WITH_YEAR, locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(at))
+
+/** "5 September" - the day inside a sentence: the short month ends in a full stop in half the languages. */
+export const dayInWords = (at: number, locale: string): string =>
+  formatter(DATES_IN_WORDS, locale, { day: 'numeric', month: 'long' }).format(new Date(at))
 
 /**
  * When a run started or ended, as the table of past runs writes it.

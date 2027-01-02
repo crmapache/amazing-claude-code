@@ -143,6 +143,10 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                 sendStatus(sessionId, SessionSnapshot.STATUS_IDLE)
             },
             onTurnStarted = { sessionId -> sendStatus(sessionId, SessionSnapshot.STATUS_RUNNING) },
+            // The remembered list learns the new conversation now rather than at the end of the turn: the turn
+            // may never end - the machine restarted under it, and the tab came back without it (see rememberTabs).
+            // And at once: its transcript is on disk sooner than a write that waits (see TabMemory.remember).
+            onConversationBorn = { sessionId -> if (tabs.contains(sessionId)) rememberTabs(atOnce = true) },
             onMoveStopping = { sessionId -> sendTurnStopped(sessionId) },
             // The tab stands ready on the new account: idle, and with whatever was queued while the old
             // turn ran now free to go into the process the person's choice named.
@@ -1287,8 +1291,9 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         // message starting the next turn, in that order.
         if (state != SessionSnapshot.STATUS_RUNNING) runQueued(sessionId)
 
-        // A turn is what names a new tab's conversation, and a /clear replaces it: this is the moment the
-        // remembered list learns which conversation the tab now holds.
+        // A turn may have changed what is remembered of the tab. Not the one place a new conversation is learnt,
+        // though: the status of the turn that starts it goes out before its process has said its identifier,
+        // and the end of that turn may never come - it is learnt the moment it is said (see onConversationBorn).
         rememberTabs()
     }
 
@@ -1670,23 +1675,24 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
 
     /**
      * The tabs as they stand now, handed to the memory. Called on every change that could matter - a tab
-     * opened, closed, renamed or moved, a turn over (that is when a conversation is named), a model,
+     * opened, closed, renamed or moved, a new conversation given its identifier, a turn over, a model,
      * effort or mode applied, a draft, the tab on screen - and cheap when nothing changed, because the
      * memory writes only a list it has not written yet.
      */
-    private fun rememberTabs() {
+    private fun rememberTabs(atOnce: Boolean = false) {
         if (!ClaudePreferences.restoreTabs) return
 
         // One at a time: a list read on one thread and handed over after a newer one read on another
         // would be written last, and stand on disk until the next change.
-        synchronized(memory) { rememberTabsNow() }
+        synchronized(memory) { rememberTabsNow(atOnce) }
     }
 
-    private fun rememberTabsNow() {
+    private fun rememberTabsNow(atOnce: Boolean) {
         val list = tabs.tabs().map { tab -> tabSnapshot(tab).also { remembered[tab.id] = it.copy(draft = null, pins = emptyList()) } }
 
         memory.remember(
             TabMemory.State(active = activeTab?.takeIf { tabs.contains(it) }, tabs = list, closed = closedTabs.chats()),
+            atOnce,
         )
     }
 

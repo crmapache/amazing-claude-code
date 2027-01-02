@@ -16,6 +16,11 @@ paths:
   - "webview/src/hooks/useEarlierPages.ts"
   - "webview/src/hooks/useEarlierPages.test.ts"
   - "webview/src/components/History.tsx"
+  - "webview/src/components/History.test.tsx"
+  - "webview/src/mobile/screens/History.tsx"
+  - "webview/src/feed/when.ts"
+  - "webview/src/feed/when.test.ts"
+  - "webview/src/feed/shortId.ts"
   - "src/main/kotlin/io/github/crmapache/amazingclaudecode/claude/ClosedTabs.kt"
   - "src/test/kotlin/io/github/crmapache/amazingclaudecode/claude/ClosedTabsTest.kt"
   - "src/main/kotlin/io/github/crmapache/amazingclaudecode/claude/JournalTrim.kt"
@@ -144,6 +149,25 @@ paths:
   которого он начинался. Только главный поток: у карточки двери в чат нет.
 - **Поиск по разговорам пропускает их тоже** - и не «прячет находки», а не индексирует вовсе
   (`SearchIndex.transcriptsOf`). Подробности в заметке `search.md`.
+
+## Разговоры с одним названием различает начало id
+
+Название - догадка по первой строке или слова модели, и у нескольких разговоров за день оно бывает одно (видели
+семь подряд). Раньше id стоял только в подсказке строки, а на телефоне - нигде.
+
+- **Первые восемь знаков id стоят везде, где разговор - строка списка** (`feed/shortId.ts`): история в панели и на
+  телефоне, «Recently closed», заголовки групп в поиске. Целый id остался в подсказке строки истории. CLI даёт
+  случайные id (UUID v4); начни он давать упорядоченные по времени, начала у соседних разговоров совпадут.
+- **В строке id стоит перед числом сообщений**: она режется с конца, и срезанным оказался бы как раз id.
+- **В вопросе об удалении название стоит целиком, до четырёх строк, а id - строкой под ним** (`id` у `Confirm`). Первая версия ставила
+  id перед названием в той же строке, и самого названия было не прочесть. Остальные вопросы панели по-прежнему
+  режут предмет в одну строку: там имя агента или команда. Отказ в удалении переносится сам, и в нём id просто
+  стоит после названия (`named` в `History.tsx`).
+- **Дата - на языке панели, а не браузера** (`describeWhen`): язык и слова передаёт экран, как у `momentLabel` в
+  сценариях, слово «сегодня» у них общее (`scenarios.when.todayAt`). День другого года пишется с годом.
+- Тесты: `when.test.ts`, `History.test.tsx`, `Search.test.tsx`. Ширину смотреть в харнессе на 300 пикселях («Shot: past
+  conversations» → меню → History) и на самых длинных словах: день прошлого года по-португальски или по-украински и
+  тысяча сообщений. Строка остаётся одной, и срезан в ней хвост счётчика, а не id.
 
 ## Прошлый разговор открывается с конца, а не целиком
 

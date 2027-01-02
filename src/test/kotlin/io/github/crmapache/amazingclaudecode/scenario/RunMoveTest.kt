@@ -1,5 +1,7 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -23,6 +25,19 @@ class RunMoveTest {
         val move = RunMove(RunMove.LIMIT, from = "Main", to = "", waits = true, window = "seven_day_opus")
 
         assertEquals("The weekly Opus limit of Main ran out, and no other account has room. The run waits.", move.inEnglish())
+    }
+
+    /** "At 23:20" over a weekly limit that resets in four days read as tonight. */
+    @Test
+    fun `a wait that ends on another day names the day`() {
+        fun at(day: Int, hour: Int, minute: Int): Long =
+            LocalDateTime.of(2026, 10, day, hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        val move = RunMove(RunMove.LIMIT, from = "Main", to = "", waits = true, window = "seven_day", until = at(9, 0, 10))
+        val waits = "The weekly limit of Main ran out, and no other account has room. The run waits and goes on by itself at"
+
+        assertEquals("$waits 00:10 on October 9.", move.inEnglish(now = at(8, 23, 50)))
+        assertEquals("$waits 00:10.", move.inEnglish(now = at(9, 0, 5)))
     }
 
     @Test

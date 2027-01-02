@@ -620,6 +620,7 @@ export const es: Dict = {
         `${from} no pudo asumir la ejecución y ninguna otra cuenta tiene margen. La ejecución espera${clock ? ` y seguirá sola a las ${clock}` : ''}.`,
       unfitResting: (account, clock) =>
         `${account} no pudo asumir la ejecución y ninguna otra cuenta tiene margen - la ejecución seguirá sola a las ${clock}`,
+      clockOnDay: (clock, day) => `${clock} del ${day}`,
     },
     help: {
       button: 'Qué son los escenarios',

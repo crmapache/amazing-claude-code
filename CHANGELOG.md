@@ -9,6 +9,17 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.82] - 2027-01-01
+
+- Fixed: the whole IDE could freeze, editor and menus included, when its built-in browser stopped answering. The panel is a page in that browser, and before handing it new messages it asked the browser a question and waited for the answer with no time limit; coming back to the IDE's window was then enough to stop the IDE itself. Now the panel talks to the browser apart from the rest of the IDE, and nothing waits for it. If the page stays silent for 15 to 20 seconds, a notice appears above the panel, and once the browser answers, everything goes on from where it stood. A browser that never answers again still needs a restart of the IDE, and while it is stuck, opening something else that is drawn by it, such as a Markdown preview, can still freeze the IDE.
+- Fixed: typing in the editor could fall behind while the panel was open, above all in 2026.3. Every frame of an animation in the panel is drawn by the same thread of the IDE that takes your keys, and 2026.3 lets a page draw up to 120 frames a second, which even one pulsing dot reaches. The panel now draws at most 30. In a test on Windows with two projects open, that thread was busy 94% of the time before and about a third of it with this limit. If you have set a lower limit in the IDE's registry, yours is kept.
+- Changed: the holiday lights and snow rest after half a minute without the mouse or a key in the panel, and go on from the same spot when you come back. They used to draw all day in a panel nobody was looking at.
+- Fixed: a link to a file in an answer, such as `[the plan](docs/plan.md)`, was shown with its brackets, and a click on it looked for a file that does not exist. Now you see the words as a link, and a click opens the file in the editor: on the line if the link names one (#L12), or on the heading if it names a section. Hover over the link to see which file it leads to. A copy of the answer keeps the address. On the phone, where there is no editor, you see just the words.
+- Fixed: a name with an underscore could spoil a link or a piece of code later in the same line.
+- Fixed: on a Mac, a click on a folder outside the project could start a program, because a program there is a folder too. Now the folder is selected in Finder and nothing is started.
+- Fixed: on Windows, a path written with mixed slashes, such as `/\host\share`, could still be opened as a network path, which sends your machine to a server that somebody else named. Such paths are now refused, like the ones written in the usual way.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
 ## [0.13.81] - 2026-12-30
 
 - Fixed: pairing a second device with an IDE could lock the first one out. The first one worked until its next reconnect and then stayed on "Connecting…" or "no IDE is answering", while the IDE still listed it as paired. This happened where the IDE keeps passwords in its own KeePass file, which is the default on Windows: the keys of all devices were filed under one name there, so each new key replaced the one before it. Now every device has a place of its own. A key that was already replaced cannot be brought back, so pair that device once more.
@@ -1279,7 +1290,8 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.81...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.82...HEAD
+[0.13.82]: https://github.com/crmapache/amazing-claude-code/compare/0.13.81...0.13.82
 [0.13.81]: https://github.com/crmapache/amazing-claude-code/compare/0.13.80...0.13.81
 [0.13.80]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...0.13.80
 [0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79

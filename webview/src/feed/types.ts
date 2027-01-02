@@ -79,6 +79,12 @@ export interface TextPart {
   math?: boolean
   /** The URL, when the piece is a link (a markdown link or a bare http/https address in the text). */
   href?: string
+  /**
+   * Where a markdown link leads when that is a file rather than an address - `[the plan](docs/plan.md#steps)` -
+   * exactly as it was written. The screen shows the words alone and reads the place out of this (see linkRef);
+   * a copy puts it back, or it would carry off the words and leave the file behind.
+   */
+  file?: string
 }
 
 /** How a table's column is aligned - from the separator row (`:---`, `---:`, `:---:`). */

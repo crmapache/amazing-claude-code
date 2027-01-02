@@ -1,10 +1,11 @@
+import { shortId } from '../../feed/shortId'
 import { describeWhen } from '../../feed/when'
 import type { HistoryEntry } from '../../protocol'
 import type { ProjectEntry } from '../projects'
 import { Back } from './Back'
 import { Magnifier } from '../../components/SearchCapsule'
 import m from '../mobile.module.css'
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 import { EmptyPlate } from './EmptyPlate'
 
 interface HistoryProps {
@@ -39,6 +40,7 @@ interface HistoryProps {
  */
 export const History = ({ project, conversations, busy, error, onOpen, onBack, onSearch }: HistoryProps) => {
   const t = useT()
+  const locale = useLocale()
 
   return (
   <>
@@ -81,7 +83,7 @@ export const History = ({ project, conversations, busy, error, onOpen, onBack, o
               >
                 <span className={m.pastTitle}>{entry.title}</span>
                 <span className={m.pastMeta}>
-                  {describeWhen(entry.updatedAt)} · {t.history.messages(entry.messages)}
+                  {describeWhen(entry.updatedAt, locale, t.scenarios.when)} · {shortId(entry.id)} · {t.history.messages(entry.messages)}
                 </span>
               </button>
             ))}

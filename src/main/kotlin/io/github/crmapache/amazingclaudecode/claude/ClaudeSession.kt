@@ -166,6 +166,15 @@ internal class ClaudeSession(
      */
     private val onTurnStarted: () -> Unit = {},
     /**
+     * A new conversation has received its identifier - see [rememberConversation].
+     *
+     * The status that opens the first turn goes out before the process has said which conversation the tab
+     * holds, so the tabs remembered across a restart (TabMemory) are written without it. Nothing else may ask
+     * again until the turn ends, and a turn can run for minutes: a machine restarted in the middle of one
+     * lost the tab's only link to its transcript.
+     */
+    private val onConversationBorn: () -> Unit = {},
+    /**
      * What this conversation is told about where it is running - see [ClaudeLaunch.arguments].
      *
      * A tab is a person watching an answer being written; a scenario's head and its cards are neither,
@@ -1593,12 +1602,15 @@ internal class ClaudeSession(
      * - The conversation's identifier: the new one the CLI sends inside this very event. Without it both
      *   the delivery checks would read the previous conversation's journal, and the tab would later
      *   resume the wrong conversation - not the one open in it.
+     * - The continuation still to be confirmed: what comes up after a wipe is a new conversation, not the
+     *   one asked for gone astray (see [rememberConversation]).
      */
     private fun resetConversation(line: String) {
         lastSentTitle = null
         titleAsked = false
         namedAs = null
         renamedByCommand = false
+        continuing = null
         conversationEpoch += 1
         undelivered.forget()
         // The turn that was asking is gone along with the conversation, so its questions are unanswerable
@@ -2349,9 +2361,11 @@ internal class ClaudeSession(
      *
      * Only a plain continuation is watched: a branch is asked to fork off its parent and is supposed to
      * come back with an identifier of its own (see [rememberConversation]).
+     *
+     * Starts as the conversation this one was made to continue; [start] says it again, as what it actually asks.
      */
     @Volatile
-    private var continuing: String? = null
+    private var continuing: String? = resumeFrom
 
     /**
      * The agent sends the conversation's identifier in a system event. Parsing the whole stream for one
@@ -2371,6 +2385,10 @@ internal class ClaudeSession(
         val match = SESSION_ID.find(line) ?: return
         val started = match.groupValues[1]
 
+        // A new conversation or a fork's own. A continuation that came up under another identifier must not, by
+        // that announcement alone, replace the tab's remembered link to the transcript it was asked to continue.
+        val born = continuing == null && conversationId != started
+
         // Said once per process: the identifier arrives in every event, and the answer will not change.
         continuing?.takeIf { it != started }?.let {
             DiagnosticsLog.note(
@@ -2389,6 +2407,8 @@ internal class ClaudeSession(
             forkLaunched = null
             onForked(started, repinned ?: launched)
         }
+
+        if (born) onConversationBorn()
     }
 
     /**

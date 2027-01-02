@@ -1040,7 +1040,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * or another row is deleted. The title is the row's as it was pressed: the list that follows names it again
    * only when it is back.
    */
-  const [historyRefusal, setHistoryRefusal] = useState<{ title: string; outcome: HistoryDeleteOutcome } | null>(null)
+  const [historyRefusal, setHistoryRefusal] = useState<{ id: string; title: string; outcome: HistoryDeleteOutcome } | null>(null)
   /** The rows on their way to the trash, by id, with the title a refusal would say. */
   const deletingHistory = useRef<Record<string, string>>({})
   /**
@@ -3165,7 +3165,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
           case 'historyDeleted': {
             const title = deletingHistory.current[message.id] ?? ''
             delete deletingHistory.current[message.id]
-            setHistoryRefusal(message.outcome === 'trashed' ? null : { title, outcome: message.outcome })
+            setHistoryRefusal(message.outcome === 'trashed' ? null : { id: message.id, title, outcome: message.outcome })
             break
           }
 

@@ -1075,16 +1075,16 @@ const pastMessage = (
 })
 
 const SEARCH_PAST = [
-  pastMessage('h-1', 'p1-1', 'you', 'The Apple Pay button never shows in the checkout sheet on Safari 17 - merchant validation fails silently.', 14),
-  pastMessage('h-1', 'p1-2', 'claude', 'The validation call goes through the proxy, and the proxy strips the Origin header; Apple rejects it without a word.', 13),
-  pastMessage('h-2', 'p2-1', 'you', 'Refund webhooks are retried every 30 seconds and the queue explodes by lunchtime.', 3 * 60),
-  pastMessage('h-2', 'p2-2', 'claude', 'Every retry re-enqueues the whole batch. A per-event backoff with a ceiling of an hour stops the storm.', 3 * 60 - 2),
-  pastMessage('h-4', 'p4-1', 'you', 'Why does the Adyen sandbox reject our 3DS challenge every single time?', 2 * 24 * 60),
-  pastMessage('h-4', 'p4-2', 'claude', 'The challenge window size is wrong: 05 means full page, and the sheet sends 02.', 2 * 24 * 60 - 3),
-  pastMessage('h-6', 'p6-1', 'you', 'Postgres deadlock on concurrent refunds again, twice this morning.', 5 * 24 * 60),
-  pastMessage('h-6', 'p6-2', 'claude', 'Two transactions lock the order row and the refund row in opposite order. Lock the order first in both.', 5 * 24 * 60 - 4),
-  pastMessage('h-9', 'p9-1', 'you', 'Idempotency keys on the intent endpoint - what do we store with them, and for how long?', 11 * 24 * 60),
-  pastMessage('h-9', 'p9-2', 'claude', 'The key, the request hash and the first response, for 24 hours. A second request with the same key and a different hash is a 409.', 11 * 24 * 60 - 5),
+  pastMessage('5e0c81d4-3b7a-4f62-9c15-d20a7be64f13', 'p1-1', 'you', 'The Apple Pay button never shows in the checkout sheet on Safari 17 - merchant validation fails silently.', 14),
+  pastMessage('5e0c81d4-3b7a-4f62-9c15-d20a7be64f13', 'p1-2', 'claude', 'The validation call goes through the proxy, and the proxy strips the Origin header; Apple rejects it without a word.', 13),
+  pastMessage('b27f4a90-61de-4c38-8a04-7e51c9f3d268', 'p2-1', 'you', 'Refund webhooks are retried every 30 seconds and the queue explodes by lunchtime.', 3 * 60),
+  pastMessage('b27f4a90-61de-4c38-8a04-7e51c9f3d268', 'p2-2', 'claude', 'Every retry re-enqueues the whole batch. A per-event backoff with a ceiling of an hour stops the storm.', 3 * 60 - 2),
+  pastMessage('c81a25fe-907c-4d53-a6b2-f04e8d71396a', 'p4-1', 'you', 'Why does the Adyen sandbox reject our 3DS challenge every single time?', 2 * 24 * 60),
+  pastMessage('c81a25fe-907c-4d53-a6b2-f04e8d71396a', 'p4-2', 'claude', 'The challenge window size is wrong: 05 means full page, and the sheet sends 02.', 2 * 24 * 60 - 3),
+  pastMessage('e4701c3d-82b9-4e06-97fa-1d6c50b8a32e', 'p6-1', 'you', 'Postgres deadlock on concurrent refunds again, twice this morning.', 5 * 24 * 60),
+  pastMessage('e4701c3d-82b9-4e06-97fa-1d6c50b8a32e', 'p6-2', 'claude', 'Two transactions lock the order row and the refund row in opposite order. Lock the order first in both.', 5 * 24 * 60 - 4),
+  pastMessage('a16e3d48-5f90-4b27-8ec3-9b04d2f7615c', 'p9-1', 'you', 'Idempotency keys on the intent endpoint - what do we store with them, and for how long?', 11 * 24 * 60),
+  pastMessage('a16e3d48-5f90-4b27-8ec3-9b04d2f7615c', 'p9-2', 'claude', 'The key, the request hash and the first response, for 24 hours. A second request with the same key and a different hash is a 409.', 11 * 24 * 60 - 5),
 ]
 
 /** A query's words as typed, quotation marks dropped - the harness matches by inclusion. */
@@ -1466,7 +1466,7 @@ const answerPanelKeys = (message: WebviewMessage): void => {
  * IDE's answer as it is: the list with the tab in it, its field, a short stand-in for its transcript (the
  * harness has none to read, as in answerResume), and which tab to show.
  */
-type MirroredTab = { id: string; title: string; titleSource: TitleSource; groupId: string; depth: number; parentId?: string }
+type MirroredTab = { id: string; title: string; titleSource: TitleSource; groupId: string; depth: number; parentId?: string; conversationId?: string }
 
 type ClosedRecord =
   | { kind: 'chat'; tab: MirroredTab; at: number; draft?: unknown; queue: HeldQueued[]; talked: boolean; closedAt: number }
@@ -1493,6 +1493,7 @@ const sayClosedTabs = (): void => {
             kind: record.tab.depth > 0 ? 'fork' : 'chat',
             title: record.tab.title,
             closedAt: record.closedAt,
+            conversationId: record.tab.conversationId,
           },
     ),
   })
@@ -1596,9 +1597,9 @@ const answerClosedTabs = (message: WebviewMessage): void => {
 
     case 'resumeSession':
       if (!strip.some((tab) => tab.id === message.sessionId)) {
-        strip = [...strip, { id: message.sessionId, title: message.title ?? '', titleSource: message.titleSource ?? 'heuristic', groupId: message.sessionId, depth: 0 }]
+        strip = [...strip, { id: message.sessionId, title: message.title ?? '', titleSource: message.titleSource ?? 'heuristic', groupId: message.sessionId, depth: 0, conversationId: message.conversationId }]
       } else if (message.title) {
-        strip = strip.map((tab) => (tab.id === message.sessionId ? { ...tab, title: message.title!, titleSource: message.titleSource ?? 'heuristic' } : tab))
+        strip = strip.map((tab) => (tab.id === message.sessionId ? { ...tab, title: message.title!, titleSource: message.titleSource ?? 'heuristic', conversationId: message.conversationId } : tab))
       }
       talked.add(message.sessionId)
       return
@@ -1858,7 +1859,7 @@ const listenToPanel = () => {
     if (message?.type === 'openFile') {
       const at = [message.line, message.column].filter(Boolean).join(':')
       const to = [message.endLine, message.endColumn].filter(Boolean).join(':')
-      console.info('openFile', message.path, [at, to].filter(Boolean).join('-') || message.find || '')
+      console.info('openFile', message.path, [at, to].filter(Boolean).join('-') || message.section || message.find || '')
     }
 
     // The picture of the statistics screen: in the IDE the shell writes it into the downloads folder,
