@@ -17,7 +17,7 @@ import { limitText, moveText } from '../../scenarios/moves'
 import { itemLabel, stageSize, stepPlace, type StepPlace } from '../../scenarios/places'
 import { roadOf, roadWidth } from '../../scenarios/roadmap'
 import { useTicking } from '../../hooks/useTicking'
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 import { Confirm } from '../Confirm'
 import { Glance } from '../items/Glance'
 import { SkeletonBar } from '../Skeleton'
@@ -101,6 +101,7 @@ export const ScenarioRunTab = ({
   composer,
 }: ScenarioRunTabProps) => {
   const t = useT()
+  const locale = useLocale()
   const [confirmStop, setConfirmStop] = useState(false)
   const [answer, setAnswer] = useState('')
   /** Which step's window is open. Held here rather than read off [log]: the log arrives a moment later. */
@@ -227,7 +228,7 @@ export const ScenarioRunTab = ({
             {run.scenarioName}
             {mark ? <span className={s.runMark}>{mark}</span> : null}
           </span>
-          <span className={s.hint}>{t.scenarios.run.startedAt(new Date(run.startedAt).toLocaleString())}</span>
+          <span className={s.hint}>{t.scenarios.run.startedAt(new Date(run.startedAt).toLocaleString(locale))}</span>
         </div>
         <span className={s.headSpace} />
 
@@ -360,7 +361,7 @@ export const ScenarioRunTab = ({
         {!over && run.limit ? (
           <div className={`${s.limitWait} ${s.limitWaitTop}`}>
             <span className={s.limitWaitLabel}>{t.scenarios.run.limitLabel}</span>
-            <span className={s.limitWaitText}>{limitText(t, run.limit)}</span>
+            <span className={s.limitWaitText}>{limitText(t, run.limit, locale)}</span>
           </div>
         ) : null}
 
@@ -497,7 +498,7 @@ export const ScenarioRunTab = ({
                     <span className={s.noteRail} />
                     <span className={`${s.noteBody} ${s.notePanel} ${move.reason === 'limit' ? s.notePanelLimit : ''}`}>
                       <span className={s.noteWho}>{t.scenarios.run.panelSaid}</span>
-                      <span className={s.noteText}>{moveText(t, move)}</span>
+                      <span className={s.noteText}>{moveText(t, move, locale)}</span>
                     </span>
                   </div>
                 )

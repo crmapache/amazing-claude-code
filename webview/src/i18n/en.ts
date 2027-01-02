@@ -844,6 +844,8 @@ export const en = {
       /** The line on a run waiting because the account it had moved to could not take it and no other had room. */
       unfitResting: (account: string, clock: string): string =>
         `${account} could not take the run, and no other account has room - the run goes on by itself at ${clock}`,
+      /** The `clock` of the four lines above when it is not today's: it stands after the same preposition. */
+      clockOnDay: (clock: string, day: string): string => `${clock} on ${day}`,
     },
     help: {
       button: 'What scenarios are',

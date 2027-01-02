@@ -1047,6 +1047,22 @@
   white-space: nowrap;
 }
 
+/* A conversation's title, see the id prop in Confirm. Four lines hold all but a pasted page, and keep the buttons
+   on the screen under one. */
+.confirmSubjectWhole {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.confirmId {
+  font: 10.5px var(--acc-mono);
+  color: var(--acc-fg-ghost);
+}
+
 /* A sentence rather than a name, so it wraps - see the note prop in Confirm. */
 .confirmNote {
   font: 10.5px/1.55 var(--acc-mono);

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { chatState, type ChatState, type SessionEntry } from '../projects'
 import { formatDuration } from '../../feed/tools'
 import m from '../mobile.module.css'
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 import type { Dict } from '../../i18n/en'
 
 interface ChatRowProps {
@@ -49,6 +49,7 @@ const DOT: Record<ChatState, string> = {
  */
 export const ChatRow = ({ session, now, onOpen, onHide }: ChatRowProps) => {
   const t = useT()
+  const locale = useLocale()
   const [offset, setOffset] = useState(0)
 
   /**
@@ -179,7 +180,7 @@ export const ChatRow = ({ session, now, onOpen, onHide }: ChatRowProps) => {
               there is nothing to say about it, and a row saying so would be a row of noise.
           */}
           <span className={`${m.chatState} ${state === 'attention' ? m.chatStateWaiting : ''}`}>
-            {stateLine(t, session, state, now)}
+            {stateLine(t, session, state, now, locale)}
           </span>
         </span>
 
@@ -197,7 +198,7 @@ export const ChatRow = ({ session, now, onOpen, onHide }: ChatRowProps) => {
  * work that is over is named ("14:02") because the question is when it stopped. A conversation the IDE
  * has said nothing about the timing of gets the state alone.
  */
-const stateLine = (t: Dict, session: SessionEntry, state: ChatState, now: number): string => {
+const stateLine = (t: Dict, session: SessionEntry, state: ChatState, now: number, locale: string): string => {
   const words = t.mobile.sessions.state
 
   if (state === 'crashed') return words.crashed
@@ -221,11 +222,11 @@ const stateLine = (t: Dict, session: SessionEntry, state: ChatState, now: number
     return since > 0 ? `${what} · ${formatDuration(Math.max(0, now - since))}` : what
   }
 
-  if (state === 'done') return session.since > 0 ? `${words.done} · ${clock(session.since)}` : words.done
+  if (state === 'done') return session.since > 0 ? `${words.done} · ${clock(session.since, locale)}` : words.done
 
   return ''
 }
 
 /** The wall-clock time a turn ended, on the machine it ended on - "14:02". */
-const clock = (at: number): string =>
-  new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+const clock = (at: number, locale: string): string =>
+  new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })

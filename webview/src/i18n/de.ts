@@ -623,6 +623,7 @@ export const de: Dict = {
         `${from} konnte den Lauf nicht übernehmen, und kein anderes Konto hat Platz. Der Lauf wartet${clock ? ` und geht um ${clock} von selbst weiter` : ''}.`,
       unfitResting: (account, clock) =>
         `${account} konnte den Lauf nicht übernehmen, und kein anderes Konto hat Platz - der Lauf geht um ${clock} von selbst weiter`,
+      clockOnDay: (clock, day) => `${clock} Uhr am ${day}`,
     },
     help: {
       button: 'Was Szenarien sind',

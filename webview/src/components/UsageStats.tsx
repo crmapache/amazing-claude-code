@@ -1,4 +1,4 @@
-import { useT } from '../i18n'
+import { useLocale, useT } from '../i18n'
 import type { UsageStatsConsent } from '../protocol'
 import c from './composer.module.css'
 import s from './sideMenu.module.css'
@@ -75,6 +75,7 @@ export const UsageScreen = ({
   onOpenLink: (url: string) => void
 }) => {
   const t = useT()
+  const locale = useLocale()
   const on = consent === 'granted'
 
   return (
@@ -90,7 +91,7 @@ export const UsageScreen = ({
       </button>
 
       {on ? (
-        <span className={s.screenNote}>{lastSent > 0 ? t.usageStats.lastSent(new Date(lastSent).toLocaleString()) : t.usageStats.notYet}</span>
+        <span className={s.screenNote}>{lastSent > 0 ? t.usageStats.lastSent(new Date(lastSent).toLocaleString(locale)) : t.usageStats.notYet}</span>
       ) : null}
 
       <div className={s.aboutList}>
