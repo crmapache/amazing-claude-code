@@ -98,32 +98,21 @@ class RemoteOutboxTest {
     }
 
     /**
-     * An answer the other side is waiting on is not part of the feed and must not be swept away with
-     * it: a phone waiting on "did that go through?" would otherwise wait forever.
+     * A phone that lost its keys can read neither the answers a collapse kept nor the marker: what it
+     * waits on is the handshake's answer, and that goes ahead of both.
      */
     @Test
-    fun `answers survive a collapse`() {
+    fun `what jumps the queue goes ahead of a collapse too`() {
         val outbox = RemoteOutbox(maxFrames = 2)
-        outbox.offerUrgent(phone, "result".toByteArray())
+        outbox.offer(phone, "answer".toByteArray(), answer = true)
+        outbox.offerUrgent(phone, "handshake".toByteArray())
         repeat(5) { outbox.offer(phone, frame()) }
 
-        val drained = outbox.words()
-
-        assertTrue(drained.contains("result"))
-        assertTrue(drained.contains("resync-phone"))
+        assertEquals(listOf("handshake", "answer", "resync-phone"), outbox.words())
     }
 
     @Test
-    fun `the marker comes before everything else`() {
-        val outbox = RemoteOutbox(maxFrames = 2)
-        repeat(5) { outbox.offer(phone, frame()) }
-        outbox.offerUrgent(phone, "result".toByteArray())
-
-        assertEquals("resync-phone", outbox.words().first())
-    }
-
-    @Test
-    fun `answers are bounded too`() {
+    fun `what jumps the queue is bounded too`() {
         val outbox = RemoteOutbox()
         repeat(RemoteOutbox.MAX_URGENT + 50) { outbox.offerUrgent(phone, frame()) }
 
@@ -229,19 +218,19 @@ class RemoteOutboxTest {
         assertEquals(listOf(phone, tablet, phone, tablet), taken)
     }
 
-    /** The marker and the answers keep their place ahead of the feed when only part of it goes. */
+    /** What jumps the queue and the marker keep their place ahead of the feed when only part of it goes. */
     @Test
-    fun `a limited drain still starts with the marker and the answers`() {
+    fun `a limited drain still starts with what jumps the queue and the marker`() {
         val outbox = RemoteOutbox(maxFrames = 2)
         repeat(5) { outbox.offer(phone, frame()) }
-        outbox.offerUrgent(phone, "result".toByteArray())
+        outbox.offerUrgent(phone, "handshake".toByteArray())
 
+        assertEquals(listOf("handshake"), outbox.drain(::resync, limit = 1).map { String(it.frame) })
         assertEquals(listOf("resync-phone"), outbox.drain(::resync, limit = 1).map { String(it.frame) })
 
-        // Queued once the marker is out - while it waits, the collapsed queue takes nothing new.
+        // Queued once the marker is out - while it waits, the collapsed queue takes no feed.
         outbox.offer(phone, "after".toByteArray())
 
-        assertEquals(listOf("result"), outbox.drain(::resync, limit = 1).map { String(it.frame) })
         assertEquals(listOf("after"), outbox.words())
     }
 
@@ -256,33 +245,30 @@ class RemoteOutboxTest {
         assertEquals(1, outbox.waiting())
     }
 
-    /**
-     * A partial drain leaves answers behind it. One given back as a feed frame went out after the ones
-     * still waiting - the second answer before the first.
-     */
+    /** Given back as a feed frame, one that jumped the queue would go out after those still waiting. */
     @Test
-    fun `an answer given back keeps its place ahead of the rest`() {
+    fun `what jumped the queue keeps its place when given back`() {
         val outbox = RemoteOutbox()
-        outbox.offerUrgent(phone, "first-answer".toByteArray())
-        outbox.offerUrgent(phone, "second-answer".toByteArray())
+        outbox.offerUrgent(phone, "first-urgent".toByteArray())
+        outbox.offerUrgent(phone, "second-urgent".toByteArray())
         outbox.offer(phone, "feed".toByteArray())
 
         outbox.putBack(outbox.drain(::resync, limit = 1))
 
-        assertEquals(listOf("first-answer", "second-answer", "feed"), outbox.words())
+        assertEquals(listOf("first-urgent", "second-urgent", "feed"), outbox.words())
     }
 
     /** And it survives a collapse, as it would have had it never left. */
     @Test
-    fun `an answer given back survives a collapse`() {
+    fun `what jumped the queue survives a collapse when given back`() {
         val outbox = RemoteOutbox(maxFrames = 2)
-        outbox.offerUrgent(phone, "result".toByteArray())
+        outbox.offerUrgent(phone, "handshake".toByteArray())
 
         val taken = outbox.drain(::resync, limit = 1)
         repeat(5) { outbox.offer(phone, frame()) }
         outbox.putBack(taken)
 
-        assertEquals(listOf("resync-phone", "result"), outbox.words())
+        assertEquals(listOf("handshake", "resync-phone"), outbox.words())
     }
 
     /**
@@ -509,6 +495,36 @@ class RemoteOutboxTest {
         outbox.putBack(taken)
 
         assertEquals(listOf("before", "resync-phone", "after"), outbox.words())
+    }
+
+    /** One batch can hold answers from both sides of the marker, and each goes back to its own side. */
+    @Test
+    fun `answers from both sides of a marker are given back around it`() {
+        val outbox = RemoteOutbox(maxFrames = 3)
+        outbox.offer(phone, "gone".toByteArray(), answer = true)
+        outbox.offer(phone, "before".toByteArray(), answer = true)
+        repeat(4) { outbox.offer(phone, frame()) }
+
+        // The first drain seals the marker, so the answer queued next belongs behind it.
+        outbox.drain(::resync, limit = 1)
+        outbox.offer(phone, "after".toByteArray(), answer = true)
+        outbox.putBack(outbox.drain(::resync, limit = 3))
+
+        assertEquals(listOf("before", "resync-phone", "after"), outbox.words())
+    }
+
+    /** The bound can drop an answer from ahead of a sealed marker; those behind it must not move up. */
+    @Test
+    fun `dropping an answer ahead of a sealed marker leaves the rest behind it`() {
+        val outbox = RemoteOutbox(maxFrames = 3)
+        outbox.offer(phone, "gone".toByteArray(), answer = true)
+        outbox.offer(phone, "dropped".toByteArray(), answer = true)
+        repeat(4) { outbox.offer(phone, frame()) }
+        outbox.drain(::resync, limit = 1)
+
+        repeat(RemoteOutbox.MAX_ANSWERS) { outbox.offer(phone, "after-$it".toByteArray(), answer = true) }
+
+        assertEquals(listOf("resync-phone", "after-0"), outbox.words().take(2))
     }
 
     /** A frame the relay would never take is not kept - least of all as an answer pushing others out. */

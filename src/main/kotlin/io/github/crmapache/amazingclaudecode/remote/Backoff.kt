@@ -47,12 +47,13 @@ internal class Backoff(private val random: Random = Random.Default) {
         /**
          * The relay hung up because this line sent more in its minute than it allows.
          *
-         * It says so with the same code as "the wire version is not spoken" (see relay/src/server.ts),
-         * and read as that it stopped the line for good: a phone watching a few busy conversations was
-         * enough to cross the limit, and remote access stayed dead until somebody switched it off and
-         * on again. The count belongs to the connection, so a new one starts from zero - but coming
-         * straight back into the same traffic would only be hung up on again, so the pause is a fixed
-         * minute rather than the network's quick retry, which a socket that opens resets to a second.
+         * An older relay says so with the same code as "the wire version is not spoken" (see
+         * [RATE_LIMITED_CODE]), and read as that it stopped the line for good: a phone watching a few busy
+         * conversations was enough to cross the limit, and remote access stayed dead until somebody
+         * switched it off and on again. The count belongs to the connection, so a new one starts from
+         * zero - but coming straight back into the same traffic would only be hung up on again, so the
+         * pause is a fixed minute rather than the network's quick retry, which a socket that opens resets
+         * to a second.
          */
         RATE_LIMITED,
     }

@@ -140,6 +140,7 @@ internal class RemoteAgent : Disposable {
     private val recents = ConcurrentHashMap<String, String>()
 
     private val subscriptions = ConcurrentHashMap<String, Subscription>()
+
     /** The live cryptographic state per paired device - keys, counters, what has been seen. */
     private val sessions = DeviceSessions()
 
@@ -327,7 +328,7 @@ internal class RemoteAgent : Disposable {
      * In phase 2 the body is plain JSON. In phase 3 it is sealed, and this is the one place that
      * changes: everything below reads an application frame, and where it came from is not its business.
      */
-    private fun receive(envelope: Frame.Envelope) {
+    internal fun receive(envelope: Frame.Envelope) {
         if (envelope.type == Frame.TYPE_CONTROL) {
             // The relay's own word, and the only one it ever says. Advice, never content: it means the
             // buffer broke, so whoever is watching should ask again from their last number.
@@ -349,7 +350,13 @@ internal class RemoteAgent : Disposable {
 
                     // Ahead of handling it: the first word on new keys is the inventory, and the greeting
                     // that answers it has to find the memory already empty.
-                    if (opened.first) startedAgain(deviceId)
+                    if (opened.first) {
+                        // What still waits was sealed with the keys before these: unreadable there, and on
+                        // a paced line it would go out ahead of all the device is about to ask for. With no
+                        // keys before these - this IDE just started - there is nothing yet worth keeping.
+                        outbox.forget(deviceId)
+                        startedAgain(deviceId)
+                    }
 
                     // Weight as well as count. The rate limit further in answers "how often"; a device
                     // sending few enormous frames is the other half of the same question.

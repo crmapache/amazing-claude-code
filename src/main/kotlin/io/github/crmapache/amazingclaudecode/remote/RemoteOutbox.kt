@@ -64,9 +64,10 @@ internal class RemoteOutbox(
         var resyncNeeded = false
 
         /**
-         * The marker, once sealed - on the first drain after the collapse - and until it goes out. Sealed
-         * then rather than when it is sent, because that moment is the boundary: everything queued until
-         * then was sealed before it and goes before it, everything after goes after.
+         * The marker, once sealed - on the first drain after the collapse that gets past what jumps the
+         * queue - and until it goes out. Sealed then rather than when it is sent, because that moment is
+         * the boundary: everything queued until then was sealed before it and goes before it, everything
+         * after goes after.
          */
         var marker: ByteArray? = null
 
@@ -74,8 +75,8 @@ internal class RemoteOutbox(
         var answersAhead = 0
 
         /**
-         * Answers to a request this device is waiting on. They are not part of the feed and must not be
-         * swept away with it: a phone waiting on a "did that go through?" would otherwise wait forever.
+         * What goes ahead of everything else: a frame in the open, a push, a revocation's farewell. Not
+         * part of the feed, and not swept away with it.
          */
         val urgent = ArrayDeque<ByteArray>()
 
@@ -92,8 +93,8 @@ internal class RemoteOutbox(
 
     /**
      * The same for one device, moved on by [forget]: a batch taken before a device was let go of must
-     * not put its frames back in front of the farewell (see [retire]). Only devices ever forgotten have a
-     * row, and [clear] empties it.
+     * not put its frames back in front of the farewell (see [retire]), nor in front of what is sealed with
+     * newer keys. Only devices ever forgotten have a row, and [clear] empties it.
      */
     private val retirements = HashMap<String, Int>()
 
@@ -180,8 +181,8 @@ internal class RemoteOutbox(
 
         val queue = devices.getOrPut(deviceId) { Queue() }
 
-        // Bounded too, but far smaller: these are answers, and an answer nobody came back for is worth
-        // nothing after a while.
+        // Bounded too, but far smaller: a handshake or a push nobody came back for is worth nothing after
+        // a while.
         if (queue.urgent.size >= MAX_URGENT) queue.urgent.removeFirst()
         queue.urgent.addLast(frame)
     }
@@ -198,7 +199,7 @@ internal class RemoteOutbox(
      * every frame there is while a busy conversation lasts, and the others would wait until their
      * queues collapsed. The turn carries over from one drain to the next ([nextUp]) for the same
      * reason: a drain of one frame at a time that always started at the top would serve only the top.
-     * Within a device: the answers a collapse kept, the marker, what jumps the queue, the rest in order.
+     * Within a device: what jumps the queue, the answers a collapse kept, the marker, the rest in order.
      */
     @Synchronized
     fun drain(resyncFrame: (String) -> ByteArray?, limit: Int = Int.MAX_VALUE): List<Sent> {
@@ -301,7 +302,7 @@ internal class RemoteOutbox(
 
                 Kind.URGENT -> {
                     queue.urgent.addFirst(item.frame)
-                    // The same bound as offerUrgent, and the same choice: the oldest answer goes.
+                    // The same bound as offerUrgent, and the same choice: the oldest goes.
                     if (queue.urgent.size > MAX_URGENT) {
                         queue.urgent.removeFirst()
                     }
@@ -336,7 +337,10 @@ internal class RemoteOutbox(
         }
     }
 
-    /** A device is gone - what was on its way to it is not worth holding, nor worth giving back. */
+    /**
+     * A device is gone, or the keys its frames were sealed with are - what was on its way to it is not
+     * worth holding, nor worth giving back.
+     */
     @Synchronized
     fun forget(deviceId: String) {
         devices.remove(deviceId)
@@ -376,8 +380,17 @@ internal class RemoteOutbox(
 
     /** The next frame for this device, or null if it has none left. */
     private fun takeOne(deviceId: String, queue: Queue, resyncFrame: (String) -> ByteArray?): Sent? {
+        // Ahead of a collapse's answers and marker too: a phone that lost its keys can read none of those,
+        // and the handshake's answer is what it waits on. Nothing here counts against the phone's window -
+        // a frame in the open has counter zero, a push never reaches the page, and a farewell is queued
+        // alone (see [retire]).
+        val urgent = queue.urgent.pollFirst()
+        if (urgent != null) {
+            return Sent(deviceId, urgent, Kind.URGENT, generation, retiredOf(deviceId))
+        }
+
         if (queue.resyncNeeded) {
-            // The first drain since the collapse seals the marker, and that fixes the order. The answers
+            // The first drain to get here since the collapse seals the marker, and that fixes the order. The answers
             // already queued were sealed before it and go before it: sent after it they could be refused
             // as too far behind (see [offer]) - the feed the collapse dropped used up counters too. The
             // answers that arrive later were sealed after it and wait behind it, so a steady stream of
@@ -402,11 +415,6 @@ internal class RemoteOutbox(
                 queue.resyncNeeded = false
                 return Sent(deviceId, marker, Kind.RESYNC, generation, retiredOf(deviceId))
             }
-        }
-
-        val answer = queue.urgent.pollFirst()
-        if (answer != null) {
-            return Sent(deviceId, answer, Kind.URGENT, generation, retiredOf(deviceId))
         }
 
         val entry = queue.frames.pollFirst() ?: return null

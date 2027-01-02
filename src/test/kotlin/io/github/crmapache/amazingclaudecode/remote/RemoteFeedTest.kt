@@ -93,7 +93,7 @@ class RemoteFeedTest {
 
     /**
      * The outcome of an action on a machine screen travels with the facts but is an answer: the queue
-     * must keep it through a collapse, and must not keep the state it changed, which the journal has.
+     * must keep it through a collapse, and must not keep the state it changed, which a new subscription brings.
      */
     @Test
     fun `the outcome of an action is told apart from the state it changed`() {
