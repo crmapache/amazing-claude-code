@@ -173,7 +173,7 @@ internal class Backoff(private val random: Random = Random.Default) {
         /** What tells the rate limit apart from a wrong version (see relay/src/server.ts). */
         const val RATE_LIMITED_REASON = "too many frames"
 
-        /** The length of the relay's own window: a line that comes back sooner comes back into the same traffic. */
+        /** What the relay counts over, a minute: a line that comes back sooner comes back into the same traffic. */
         const val RATE_LIMITED_PAUSE_MS = 60_000L
 
         /** Address refused, version not spoken. */

@@ -31,7 +31,7 @@ export interface Config {
   mailboxTtlMs: number
   mailboxMaxFrames: number
   mailboxMaxBytes: number
-  /** Frames per minute per phone's connection. A ceiling against a stuck loop, not a quota. */
+  /** Frames per minute per phone's connection. A ceiling against a stuck loop, not a quota (see FrameAllowance). */
   rateFramesPerMinute: number
   /**
    * The same for an IDE's connection, which is one line for every phone paired with it and every
@@ -42,7 +42,8 @@ export interface Config {
    * Unset, it is the phone's number - which is what the one setting meant for every connection before
    * there were two, so a relay that tuned it keeps its limits on upgrade. Raised on purpose, not by
    * default: which line is an IDE's is said by the path it dialled, not proven, so a higher ceiling here
-   * is one anybody can ask for.
+   * is one anybody can ask for. Below 4800 - the plugin's own steady pace - a busy IDE is closed and comes
+   * back a minute later, over and over.
    */
   agentRateFramesPerMinute: number
   /**
