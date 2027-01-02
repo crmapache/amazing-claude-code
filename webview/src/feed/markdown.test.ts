@@ -113,6 +113,109 @@ describe('parseInline', () => {
   })
 })
 
+describe('a markdown link to a file', () => {
+  const plan = 'docs/plan_v2.md#first-steps'
+
+  it('shows the words and keeps the place as it was written', () => {
+    expect(parseInline(`see [the plan](${plan}).`)).toEqual([
+      { text: 'see ' },
+      { text: 'the plan', file: plan },
+      { text: '.' },
+    ])
+  })
+
+  it('takes a line, a drive letter and a pair of brackets in the path', () => {
+    for (const file of ['src/a.ts:42', 'src/a.ts#L10-L20', 'D:\\app\\a.ts:7', 'C:/app/a.ts', 'app/(shop)/page.tsx']) {
+      expect(parseInline(`[here](${file})`)).toEqual([{ text: 'here', file }])
+    }
+  })
+
+  it('stops where the sentence goes on, a bracket left open before it included', () => {
+    expect(parseInline('(see [a](docs/a.md)) and [b](docs/b.md)')).toEqual([
+      { text: '(see ' },
+      { text: 'a', file: 'docs/a.md' },
+      { text: ') and ' },
+      { text: 'b', file: 'docs/b.md' },
+    ])
+    expect(parseInline('[open and [a](docs/a.md)')).toEqual([{ text: '[open and ' }, { text: 'a', file: 'docs/a.md' }])
+  })
+
+  it('is one piece, whatever the words are written with', () => {
+    expect(parseInline('[`a.ts`](src/a.ts)')).toEqual([{ text: 'a.ts', file: 'src/a.ts' }])
+    expect(parseInline('[the **main** `a.ts`](src/a.ts)')).toEqual([{ text: 'the main a.ts', file: 'src/a.ts' }])
+  })
+
+  it('stays a link inside bold text, a heading and a table', () => {
+    expect(parseInline('**[the plan](docs/plan.md)**')).toEqual([
+      { text: 'the plan', file: 'docs/plan.md', strong: true },
+    ])
+    expect(parseParagraphs('## [The plan](docs/plan.md)')[0]?.parts[0]?.file).toBe('docs/plan.md')
+    const [table] = parseParagraphs('| a |\n|---|\n| [b](docs/b.md) |')
+    expect(table?.table?.rows[0]?.[0]).toEqual([{ text: 'b', file: 'docs/b.md' }])
+  })
+
+  // The panel has nothing to open for these, and an address that is not a web one is nobody's to follow.
+  it('leaves everything that leads to no file as it was written', () => {
+    for (const line of [
+      '[x](javascript:alert(1))',
+      '[x](file:///etc/a.md)',
+      '[x](mailto:me@example.com)',
+      '[x](//host/share/a.md)',
+      '[x](/\\host\\share\\a.md)',
+      '[x](%5C%5Chost%5Cshare%5Ca.md)',
+      '[x](#a-section)',
+      '[paths.ts](#changes-in-paths.ts)',
+      '[x](docs/my%20plan.md)',
+      '[x](docs/my plan.md)',
+      'handlers[name](event)',
+    ]) {
+      expect(parseInline(line)).toEqual([{ text: line }])
+    }
+  })
+
+  it('still reads the markup of what turned out to be no link', () => {
+    expect(parseInline('[`x`](note)')).toEqual([{ text: '[' }, { text: 'x', code: true }, { text: '](note)' }])
+  })
+
+  it('leaves one written inside code alone', () => {
+    expect(parseInline('`[x](docs/a.md)`')).toEqual([{ text: '[x](docs/a.md)', code: true }])
+  })
+
+  // A picture is a file too, and its mark stays in front - as it does before a picture from the web.
+  it('opens a picture as the file it is', () => {
+    expect(parseInline('![shot](docs/a.png)')).toEqual([{ text: '!' }, { text: 'shot', file: 'docs/a.png' }])
+  })
+
+  it('is not one until its last bracket has come', () => {
+    const line = `[the plan](${plan})`
+    for (let end = 1; end < line.length; end++) {
+      expect(parseInline(line.slice(0, end)).some((part) => part.file)).toBe(false)
+    }
+  })
+
+  // An underscore inside a name took everything up to the next one with it, the start of a link included.
+  it('survives a name with an underscore earlier in the line', () => {
+    expect(parseInline('my_file and [the plan](docs/my_plan.md)')).toEqual([
+      { text: 'my_file and ' },
+      { text: 'the plan', file: 'docs/my_plan.md' },
+    ])
+    expect(parseInline('my_file and `its_code`')).toEqual([{ text: 'my_file and ' }, { text: 'its_code', code: true }])
+    expect(parseInline('my_file **bold** its_name')).toEqual([
+      { text: 'my_file ' },
+      { text: 'bold', strong: true },
+      { text: ' its_name' },
+    ])
+  })
+
+  it('travels whole in a copy and as its words alone in a preview', () => {
+    const list = `- [The plan](${plan})`
+    expect(paragraphsText(parseParagraphs(list))).toBe(list)
+    const table = '| a |\n| --- |\n| [b](docs/b.md) |'
+    expect(paragraphsText(parseParagraphs(table))).toBe(table)
+    expect(plainLine(`see [the plan](${plan})`)).toBe('see the plan')
+  })
+})
+
 describe('parseParagraphs', () => {
   it('marks a heading as heading - the design adds a gap before it apart from ordinary bold text', () => {
     const [heading] = parseParagraphs('## The current state')

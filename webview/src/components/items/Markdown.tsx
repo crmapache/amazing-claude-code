@@ -1,6 +1,6 @@
 import { Reveal } from 'smooth-stream-text/react'
 import { createElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { fileRef } from '../../feed/paths'
+import { fileRef, linkRef } from '../../feed/paths'
 import { parseInline } from '../../feed/markdown'
 import type { Paragraph, TableAlign, TableData, TextPart } from '../../feed/types'
 import { copyToClipboard } from '../../clipboard'
@@ -240,6 +240,7 @@ const PartView = ({
     )
   }
 
+  if (part.file) return <FileLink text={part.text} file={part.file} emphasis={emphasis} reveal={reveal} />
   if (part.code) return <InlineCode text={part.text} reveal={reveal} />
   if (part.mark) return <Piece reveal={reveal} className={s.mark}>{part.text}</Piece>
   if (emphasis) return <Piece reveal={reveal} className={emphasis}>{part.text}</Piece>
@@ -271,6 +272,25 @@ const PlainText = ({ text, reveal }: { text: string; reveal: boolean }) => {
         ),
       )}
     </>
+  )
+}
+
+/**
+ * A markdown link to a file: the words of it, opening the file in the editor.
+ *
+ * In a link's colour, unlike a path in prose: a path says by its shape that it leads somewhere, and "the
+ * plan" says nothing of the kind. Where there is no editor (the phone) there is nothing to press, and the
+ * words stay the colour of the sentence.
+ */
+const FileLink = ({ text, file, emphasis, reveal }: { text: string; file: string; emphasis: string; reveal: boolean }) => {
+  const openFile = useOpenFile()
+  const ref = openFile ? linkRef(file) : null
+  if (!ref) return <Piece reveal={reveal} className={emphasis || undefined}>{text}</Piece>
+
+  return (
+    <PathLink run={{ text, ref }} className={`${emphasis} ${s.fileLink}`}>
+      <Piece reveal={reveal}>{text}</Piece>
+    </PathLink>
   )
 }
 

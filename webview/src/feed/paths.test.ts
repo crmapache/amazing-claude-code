@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileRef, isOpenablePath, knownFiles, withFileRefs } from './paths'
+import { fileRef, isOpenablePath, knownFiles, linkRef, withFileRefs } from './paths'
 
 /**
  * What a click on a piece of an answer does hangs on this rule alone: a path opens in the editor, anything
@@ -41,6 +41,12 @@ describe('a file named in an answer', () => {
 
   it('leaves the column out when the reference named none', () => {
     expect(fileRef('src/main.kt:120')).toEqual({ path: 'src/main.kt', line: 120 })
+  })
+
+  it('reads the line the way a web page of the repository writes it', () => {
+    expect(fileRef('src/App.tsx#L120')).toEqual({ path: 'src/App.tsx', line: 120 })
+    expect(fileRef('src/App.tsx#L120-L130')).toEqual({ path: 'src/App.tsx', line: 120, endLine: 130 })
+    expect(fileRef('src/App.tsx#L120-130')).toEqual({ path: 'src/App.tsx', line: 120, endLine: 130 })
   })
 
   it('takes a bare file name with an extension it knows', () => {
@@ -94,6 +100,9 @@ describe('what is not a file', () => {
     expect(fileRef('\\\\attacker.example\\share\\a.ts')).toBeNull()
     expect(isOpenablePath('//attacker.example/share/a.ts')).toBe(false)
     expect(isOpenablePath('\\\\attacker.example\\share')).toBe(false)
+    // Java on Windows reads the separators mixed as the very same address.
+    expect(isOpenablePath('/\\attacker.example\\share\\a.ts')).toBe(false)
+    expect(isOpenablePath('\\/attacker.example/share/a.ts')).toBe(false)
   })
 
   it('a path with a control character in it', () => {
@@ -125,12 +134,57 @@ describe('what is not a file', () => {
     expect(fileRef('see webview/src/App.tsx for this')).toBeNull()
   })
 
+  // Its words and its path are one piece here, and a path made of both leads nowhere.
+  it('a markdown link nobody has read as one: in code, half-written, refused', () => {
+    for (const text of ['[x](docs/a.md)', '[x](//host/share/a.md)', '[the plan](docs/plan.md', '[x](docs/my%20plan.md)']) {
+      expect(fileRef(text)).toBeNull()
+      expect(withFileRefs(text)).toEqual([{ text }])
+    }
+  })
+
   it('an ordinary word', () => {
     expect(fileRef('useEffect')).toBeNull()
   })
 
   it('nothing at all', () => {
     expect(fileRef('   ')).toBeNull()
+  })
+})
+
+describe('where a markdown link leads', () => {
+  it('tells the section and the line from the file', () => {
+    expect(linkRef('docs/plan.md#first-steps')).toEqual({ path: 'docs/plan.md', section: 'first-steps' })
+    expect(linkRef('docs/plan.md#integraci%C3%B3n')).toEqual({ path: 'docs/plan.md', section: 'integración' })
+    expect(linkRef('docs/plan.md#')).toEqual({ path: 'docs/plan.md' })
+    expect(linkRef('docs/plan.md#L12')).toEqual({ path: 'docs/plan.md', line: 12 })
+    expect(linkRef('D:\\app\\plan.md#steps')).toEqual({ path: 'D:\\app\\plan.md', section: 'steps' })
+    // A heading that names a file looks like a file itself.
+    expect(linkRef('docs/plan.md#changes-in-paths.ts')).toEqual({ path: 'docs/plan.md', section: 'changes-in-paths.ts' })
+    expect(linkRef('docs/plan.md#changes-in-src/paths.ts')).toEqual({ path: 'docs/plan.md', section: 'changes-in-src/paths.ts' })
+    expect(linkRef('docs/plan.md:12#steps')).toEqual({ path: 'docs/plan.md', line: 12, section: 'steps' })
+    expect(linkRef('#changes-in-paths.ts')).toBeNull()
+    expect(linkRef('%20#changes-in-paths.ts')).toBeNull()
+  })
+
+  it('keeps a "#" that belongs to the name', () => {
+    expect(linkRef('src/C#/Program.cs')).toEqual({ path: 'src/C#/Program.cs' })
+    expect(linkRef('docs/note#1.md')).toEqual({ path: 'docs/note#1.md' })
+    expect(linkRef('docs/note#1.md#steps')).toEqual({ path: 'docs/note#1.md', section: 'steps' })
+  })
+
+  // The brackets of the link have already said where the path ends: nothing of a sentence is stuck to it.
+  it('takes the path whole, whatever it begins with', () => {
+    for (const path of ['(shop)/page.tsx', '[id]/page.tsx', '@scope/pkg/index.ts']) {
+      expect(linkRef(path)).toEqual({ path })
+    }
+  })
+
+  it('decodes the path before asking about it', () => {
+    expect(linkRef('docs/integraci%C3%B3n.md')).toEqual({ path: 'docs/integración.md' })
+    expect(linkRef('docs/100%.md')).toEqual({ path: 'docs/100%.md' })
+    expect(linkRef('%2F%2Fhost/share/a.md')).toBeNull()
+    expect(linkRef('%20/%5Chost%5Cshare%5Ca.md')).toBeNull()
+    expect(linkRef('docs/a%00.md')).toBeNull()
   })
 })
 

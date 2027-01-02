@@ -44,6 +44,8 @@ internal class ClaudeSessions(
     private val onTurnEnded: (sessionId: String) -> Unit = {},
     /** The turn started on its own, without a send from the panel; see ClaudeSession.onTurnStarted. */
     private val onTurnStarted: (sessionId: String) -> Unit = {},
+    /** A new conversation in the tab has just received its identifier; see ClaudeSession.onConversationBorn. */
+    private val onConversationBorn: (sessionId: String) -> Unit = {},
     /**
      * Which of Claude Code's settings layers this project loads - see SettingSources.
      *
@@ -813,7 +815,11 @@ internal class ClaudeSessions(
         onFailure: (String) -> Unit = {},
         ifRunning: Boolean = false,
     ) {
-        if (ifRunning && !isRunning(sessionId)) return
+        if (ifRunning) {
+            // Never through [awake]: a process gone between the look and the call would be raised by it.
+            sessions[sessionId]?.takeIf { it.isRunning }?.requestMcpStatus(onResult, onFailure)
+            return
+        }
 
         awake(sessionId).requestMcpStatus(onResult, onFailure)
     }
@@ -896,7 +902,7 @@ internal class ClaudeSessions(
     fun interrupt(sessionId: String, onTimeout: () -> Unit = {}) {
         carryOns.cancel(sessionId)
         // The conversation is already gone - the panel will show it as free anyway, nothing to explain.
-        sessions[sessionId]?.interrupt(onTimeout)
+        sessions[sessionId]?.interrupt(onTimeout = onTimeout)
     }
 
     fun stop(sessionId: String) {
@@ -951,7 +957,7 @@ internal class ClaudeSessions(
         if (session.isBusy) return false
         if (!stillIdle()) return false
 
-        session.stop()
+        session.stop(goesOn = true)
         return true
     }
 
@@ -1326,7 +1332,7 @@ internal class ClaudeSessions(
 
         sessions.remove(sessionId)?.let { session ->
             if (!goesOn) session.mute()
-            session.stop()
+            session.stop(goesOn)
             Disposer.dispose(session)
         }
     }
@@ -1426,6 +1432,9 @@ internal class ClaudeSessions(
             onRenamed = { title -> onRenamed(sessionId, title) },
             onTurnEnded = { if (current()) onTurnEnded(sessionId) },
             onTurnStarted = { if (current()) onTurnStarted(sessionId) },
+            // Only from the conversation the tab still holds: one replaced by a move to another account says
+            // nothing about what the tab holds now.
+            onConversationBorn = { if (current()) onConversationBorn(sessionId) },
             settingSources = settingSources,
             onAccountOutranked = { names -> onAccountOutranked(sessionId, names) },
             onProcessStarted = {

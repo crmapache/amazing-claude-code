@@ -278,6 +278,40 @@ class TabMemoryTest {
         earlier = { TabMemory.earlierFilesFor("/work/repo", system) },
     )
 
+    /* The name of a new conversation does not wait its turn, even when the same list is waiting already. */
+    @Test
+    fun `a list asked for at once is on disk when the call returns`() = withMachine { machine, home ->
+        val system = machine.system("AndroidStudio2026.2.3")
+        val disposable = Disposer.newDisposable()
+        try {
+            val memory = memoryOn(system, home, disposable)
+            memory.remember(state("a"))
+            memory.remember(state("a"), atOnce = true)
+
+            val kept = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(system, home))
+            assertEquals(listOf("a"), TabMemory.decode(kept.readText())?.tabs?.map { it.id })
+        } finally {
+            Disposer.dispose(disposable)
+        }
+    }
+
+    /* On Windows a virus scanner opens what has just been written, and a file held open cannot be replaced in one step. */
+    @Test
+    fun `a file somebody is reading is replaced all the same`() = withMachine { machine, home ->
+        val system = machine.system("AndroidStudio2026.2.3")
+        val disposable = Disposer.newDisposable()
+        try {
+            val memory = memoryOn(system, home, disposable)
+            val kept = TabMemory.fileFor("/work/repo", TabMemory.defaultRoot(system, home))
+            memory.remember(state("a"), atOnce = true)
+            kept.inputStream().use { memory.remember(state("b"), atOnce = true) }
+
+            assertEquals(listOf("b"), TabMemory.decode(kept.readText())?.tabs?.map { it.id })
+        } finally {
+            Disposer.dispose(disposable)
+        }
+    }
+
     /* The update of the IDE is the whole bug: every project opened with an empty strip, the files intact next door. */
     @Test
     fun `the tabs an earlier version of the IDE kept come back, and are moved to where they stay`() = withMachine { machine, home ->

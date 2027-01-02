@@ -173,6 +173,9 @@ export const es: Dict = {
     ownFontSub: 'Solo el panel - el editor y la terminal quedan como están',
     ownFontChosen: (font) => `${font}, solo en el panel`,
     fontsNote: 'Fuentes monoespaciadas de esta computadora. El panel se compone como una terminal, así el código y las tablas conservan sus columnas.',
+    conversation: 'CONVERSACIÓN',
+    timeline: 'Mostrar la línea de tiempo de la conversación',
+    timelineHint: 'Un punto por cada mensaje tuyo, a la izquierda del panel',
   },
 
   restoreTabs: {
@@ -757,7 +760,7 @@ export const es: Dict = {
   keys: {
     note: 'Las teclas funcionan mientras el foco está en el panel. Las de pestañas son las que cambian y cierran pestañas del editor en el mapa de teclas de tu IDE.',
     notSet: 'Sin asignar',
-    keymapNote: 'Las teclas de pestañas, la cola y abrir el panel son acciones del IDE - reasígnalas en Settings | Keymap.',
+    keymapNote: 'Las teclas de pestañas, la cola, tus mensajes y abrir el panel son acciones del IDE - reasígnalas en Settings | Keymap.',
     openKeymap: 'Cambiar en Keymap',
     groups: { tabs: 'Pestañas', message: 'Campo del mensaje', agent: 'Agente', panel: 'Panel' },
     rows: {
@@ -794,6 +797,11 @@ export const es: Dict = {
       forkWhen: 'con texto seleccionado en el feed',
       terminal: 'Continuar en la terminal',
       terminalWhen: 'una acción del IDE, sin tecla hasta que le asignes una',
+      previousPrompt: 'Tu mensaje anterior',
+      nextPrompt: 'Tu mensaje siguiente',
+      firstPrompt: 'Tu primer mensaje',
+      firstPromptWhen: 'entre los ya cargados',
+      toBottom: 'Final de la conversación',
     },
   },
 
@@ -1172,6 +1180,10 @@ export const es: Dict = {
       cancel: 'No seguir',
     },
     jumpToLatest: 'Ir a lo más reciente',
+    timeline: 'Línea de tiempo de la conversación',
+    timelineEarlier: 'Mensajes anteriores',
+    timelineLater: 'Mensajes siguientes',
+    timelineLoading: 'Cargando…',
     copyBlock: 'Copiar este bloque',
     copyReply: 'Copiar toda la respuesta',
     moreActions: 'Más',

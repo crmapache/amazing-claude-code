@@ -26,6 +26,8 @@
   color: var(--acc-fg);
   font: 11px/1.3 var(--acc-font);
   white-space: pre-line;
+  /* A path has no spaces to break at, and past the edge its end - the name of the file - is what is lost. */
+  overflow-wrap: anywhere;
   opacity: 0;
   visibility: hidden;
   /* It slides the couple of pixels towards its place - from above when it stands below the element, and

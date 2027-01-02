@@ -3,6 +3,11 @@ package io.github.crmapache.amazingclaudecode.claude
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.crmapache.amazingclaudecode.claude.accounts.AccountsState
 import io.github.crmapache.amazingclaudecode.claude.accounts.ClaudeAccounts
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A conversation's settings answer two different questions, and they are allowed to disagree: what THIS
@@ -321,6 +326,41 @@ class ClaudeSessionsTest : BasePlatformTestCase() {
         assertEquals(listOf("closed", "main"), heard)
     }
 
+    /** What a message goes to the CLI as, block by block: a text as it is, a picture by its data. */
+    private fun blocksSent(text: String, images: List<ImageAttachment>, context: String? = null): List<String?> {
+        val sessions = sessions()
+        sessions.setEffort("main", "low", remember = false)
+        val message = Json.parseToJsonElement(sessions.conversation("main")!!.userMessage(text, images, context, uuid = null))
+
+        return message.jsonObject["message"]!!.jsonObject["content"]!!.jsonArray.map { block ->
+            val source = block.jsonObject["source"]?.jsonObject
+            (source?.get("data") ?: block.jsonObject["text"])?.jsonPrimitive?.contentOrNull
+        }
+    }
+
+    private val pictures = listOf(ImageAttachment("image/png", "first"), ImageAttachment("image/png", "second"))
+
+    // The CLI expands a command only when its text is the last block: with the pictures after it, the command
+    // reached the agent as bare text, and the agent said it had no such skill.
+    fun testACommandGoesAfterItsPictures() {
+        assertEquals(
+            listOf("first", "second", "/deploy [Image #1] [Image #2]"),
+            blocksSent("/deploy [Image #1] [Image #2]", pictures),
+        )
+    }
+
+    // A command to us with a space before it is not one to the CLI, with pictures or without.
+    fun testACommandStartsWithItsSlash() {
+        assertEquals(listOf("/deploy now "), blocksSent("  /deploy now ", emptyList()))
+    }
+
+    fun testAnOrdinaryMessageGoesBeforeItsPictures() {
+        assertEquals(
+            listOf(" look [Image #1]", "first", "second", "note"),
+            blocksSent(" look [Image #1]", pictures, context = "note"),
+        )
+    }
+
     /**
      * A tab whose process is replaced while it says nothing has to announce it all the same.
      *
@@ -432,6 +472,117 @@ class ClaudeSessionsTest : BasePlatformTestCase() {
         assertFalse(ClaudeSessions.stillOwed(running = true, startedAt = 2_000, waitedFor = 1_000))
         // Nothing is standing there at all.
         assertFalse(ClaudeSessions.stillOwed(running = false, startedAt = 1_000, waitedFor = 1_000))
+    }
+
+    /**
+     * Sessions that note every conversation said to be born - and check, at that very moment, that the tab
+     * already holds it: said a step before it is set, the remembered list would ask too early all over again.
+     */
+    private fun announcing(born: MutableList<String>): ClaudeSessions {
+        lateinit var sessions: ClaudeSessions
+        sessions = ClaudeSessions(
+            workingDirectory = null,
+            parentDisposable = testRootDisposable,
+            onEvent = { _, _ -> },
+            onError = { _, _ -> },
+            onFinished = {},
+            onConversationBorn = { sessionId ->
+                assertNotNull(sessions.conversationIdOf(sessionId))
+                born += sessionId
+            },
+        )
+        return sessions
+    }
+
+    /**
+     * A new tab's conversation is said the moment its process names it, not at the end of the turn that
+     * started it. The tab is remembered across a restart by this name alone, and the first turn may run for
+     * many minutes: a machine restarted in the middle of it brought the tab back without its conversation,
+     * and dropped it as an empty one (see ClaudeSessionHub.rememberTabs, TabMemory.restorable).
+     */
+    fun testANewConversationIsSaidOnceTheMomentItsProcessNamesIt() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.setEffort("main", "low", remember = false)
+        val conversation = sessions.conversation("main")!!
+
+        conversation.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-1\"}\n")
+        assertEquals(listOf("main"), born)
+        assertEquals("conv-1", sessions.conversationIdOf("main"))
+
+        // The name comes again in every event, and again when a turn announces itself: nothing new is said.
+        conversation.heard("{\"type\":\"assistant\",\"message\":{\"content\":[]},\"session_id\":\"conv-1\"}\n")
+        conversation.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-1\"}\n")
+        assertEquals(listOf("main"), born)
+    }
+
+    // Whichever event names it first: the name is taken from any of them, not from the process's announcement alone.
+    fun testANewConversationIsSaidEvenBeforeItsFirstInit() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.setEffort("main", "low", remember = false)
+        val conversation = sessions.conversation("main")!!
+
+        conversation.heard("{\"type\":\"assistant\",\"message\":{\"content\":[]},\"session_id\":\"conv-1\"}\n")
+        assertEquals(listOf("main"), born)
+
+        conversation.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-1\"}\n")
+        assertEquals(listOf("main"), born)
+    }
+
+    // A conversation opened from the history already has the name the tab is remembered by.
+    fun testAContinuedConversationIsNotSaidAgain() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.resume("main", "conv-1")
+
+        sessions.conversation("main")!!.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-1\"}\n")
+        assertEquals(emptyList<String>(), born)
+    }
+
+    /**
+     * A continuation that came up under another identifier is said into the diagnostics, not to the remembered
+     * tabs: the transcript it was asked to continue is still on disk, and that announcement alone must not
+     * replace the tab's link to it.
+     */
+    fun testAContinuationThatComesUpUnderAnotherIdIsNotSaid() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.resume("main", "conv-A")
+
+        sessions.conversation("main")!!.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-B\"}\n")
+
+        assertEquals(emptyList<String>(), born)
+        // The line was taken all the same: the session knows what it is now writing to.
+        assertEquals("conv-B", sessions.conversationIdOf("main"))
+    }
+
+    // A /clear before the first announcement ends the continuation it was waiting for: what comes up after it is new.
+    fun testAClearBeforeTheFirstInitEndsThePendingContinuation() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.resume("main", "conv-A")
+        val conversation = sessions.conversation("main")!!
+
+        conversation.heard("{\"type\":\"conversation_reset\"}\n")
+        conversation.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-B\"}\n")
+
+        assertEquals(listOf("main"), born)
+        assertEquals("conv-B", sessions.conversationIdOf("main"))
+    }
+
+    // A process replaced by a move to another account says nothing about what the tab holds now.
+    fun testAReplacedProcessDoesNotSayWhatTheTabHolds() {
+        val born = mutableListOf<String>()
+        val sessions = announcing(born)
+        sessions.setEffort("main", "low", remember = false)
+        val replaced = sessions.conversation("main")!!
+        register("work")
+        sessions.switchAllTo()
+        assertNotSame(replaced, sessions.conversation("main"))
+
+        replaced.heard("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"conv-1\"}\n")
+        assertEquals(emptyList<String>(), born)
     }
 
     /** The account register is machine-wide and outlives a test, so what a test adds it takes away. */

@@ -62,7 +62,8 @@ internal class RemoteAgent : Disposable {
 
     private val projects = ConcurrentHashMap<String, Attachment>()
 
-    private val outbox = RemoteOutbox()
+    /** Not private for the tests, which read what a device was answered. */
+    internal val outbox = RemoteOutbox()
 
     private val state = RemoteState.getInstance()
 
@@ -442,7 +443,7 @@ internal class RemoteAgent : Disposable {
      * is not the one this agent stored derives different session keys, and everything it sends after
      * this simply fails to open.
      */
-    private fun sessionInit(address: ByteArray, payload: JsonObject) {
+    internal fun sessionInit(address: ByteArray, payload: JsonObject) {
         // Who it is comes from the address it connected with, not from a field it filled in. The relay
         // refuses a frame whose sender is not the address the socket was opened as, so the address
         // cannot be claimed - a name inside the body can.
@@ -450,7 +451,10 @@ internal class RemoteAgent : Disposable {
         val devicePub = payload["ephemeralPub"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (devicePub.isEmpty()) return
 
-        val auth = RemoteKeys.deviceSecret(state.agentId(), deviceId) ?: run {
+        // The list decides who may come back and the safe only holds what they come back with: a key left
+        // behind for a device that is no longer listed is not a way in.
+        val paired = state.isPaired(deviceId)
+        val auth = (if (paired) RemoteKeys.deviceSecret(state.agentId(), deviceId) else null) ?: run {
             /*
              * A device this agent let go of is told so; a stranger is not.
              *
@@ -458,16 +462,19 @@ internal class RemoteAgent : Disposable {
              * the old rule intact: an address nobody here ever paired with learns nothing, because an
              * answer would confirm that this agent is real. An address that WAS paired knows that
              * already - it held our keys - so there is nothing left to give away, and the silence buys
-             * nothing except a person staring at "no IDE is answering" and guessing.
+             * nothing except a person staring at "no IDE is answering" and guessing. The same goes for a
+             * device still listed whose key is gone from the safe: pairing again is all that is left to it.
              *
-             * In the open, because the key it would have been sealed with is exactly what was deleted.
+             * In the open, because the key it would have been sealed with is exactly what is missing.
              * That makes it forgeable by whoever carries frames, so the phone treats it as a word about
              * its own state and never as a reason to stop trying (see mobile/link.ts): the worst a
              * forgery can do is put a wrong label on a screen until the real IDE answers.
              */
-            if (state.wasRevoked(deviceId) && volume.allow(deviceId, REVOKED)) {
-                thisLogger().info("A device this agent revoked asked to resume - told so")
-                sendPlain(address, buildJsonObject { put("p", PROTOCOL_VERSION); put("k", REVOKED) })
+            if (paired || state.wasRevoked(deviceId)) {
+                if (volume.allow(deviceId, REVOKED)) {
+                    thisLogger().info("A device this agent holds no key for any more asked to resume - told so")
+                    sendPlain(address, buildJsonObject { put("p", PROTOCOL_VERSION); put("k", REVOKED) })
+                }
                 return
             }
 
@@ -2064,9 +2071,10 @@ internal class RemoteAgent : Disposable {
         const val CAP_TELL = "tellHead"
 
         /**
-         * "This machine no longer knows you." One word for both ways of saying it - sealed at the moment
-         * of the revocation, in the open when the device comes back afterwards - because the phone acts
-         * on the same fact either way and a second spelling is a second thing to get wrong.
+         * "This machine no longer knows you." One word for every way of saying it - sealed at the moment
+         * of the revocation, in the open when the device comes back afterwards or its key is gone from
+         * the safe - because the phone acts on the same fact either way and a second spelling is a
+         * second thing to get wrong.
          */
         const val REVOKED = "revoked"
 

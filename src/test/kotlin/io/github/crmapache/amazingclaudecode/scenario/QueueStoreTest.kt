@@ -27,7 +27,6 @@ class QueueStoreTest {
 
     @AfterTest
     fun tidy() {
-        folder.setWritable(true)
         folder.deleteRecursively()
     }
 
@@ -176,11 +175,14 @@ class QueueStoreTest {
     @Test
     fun `a turn is not taken when the disk refuses the write`() {
         store().add(entry())
-        folder.setWritable(false)
+        // A folder in the place a write goes through (see ScenarioFile.put): refused on every system, while a folder
+        // closed to writing stops neither Windows nor root.
+        val inTheWay = File(folder, "queue.json.part")
+        assertTrue(inTheWay.mkdir())
 
         val move = store().claimNext({ QueueAhead(QueueOutcome.NONE) }, runId = "r1", now = 2_000)
 
-        folder.setWritable(true)
+        inTheWay.delete()
         assertIs<QueueMove.Wait>(move)
         assertEquals(listOf("q1"), store().all().waiting.map { it.id })
     }

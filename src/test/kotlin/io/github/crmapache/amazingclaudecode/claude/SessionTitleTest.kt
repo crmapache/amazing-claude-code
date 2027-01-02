@@ -102,10 +102,34 @@ class SessionTitleTest {
     }
 
     // A command with arguments does say what is going on, and waiting for a further message would leave
-    // the tab a stand-in for the whole conversation.
+    // the tab a stand-in for the whole conversation - or name it after that message instead.
     @Test
     fun `a command with arguments does name something`() {
-        assertEquals("/fix REVIEW-v1.md", SessionTitle.describe("/fix REVIEW-v1.md"))
+        assertEquals("the /fix command: REVIEW-v1.md", SessionTitle.describe("/fix REVIEW-v1.md"))
+        assertEquals(
+            "the /plan command: Fix the parser\r\n\r\nand its tests",
+            SessionTitle.describe("/plan\r\nFix the parser\r\n\r\nand its tests\r\n"),
+        )
+    }
+
+    // The CLI gives no name to a description that begins with a slash, and says nothing about it - see
+    // SessionTitle.describe. A path at the start of a message reads as a command here, and is no exception.
+    @Test
+    fun `no description begins with a slash or outgrows the sample`() {
+        val messages = listOf(
+            "/code-review",
+            "/fix REVIEW-v1.md",
+            "/etc/hosts has a stale entry",
+            "/" + "x".repeat(5000),
+            "/fix " + "x".repeat(5000),
+        )
+
+        for (message in messages) {
+            val description = SessionTitle.describe(message).orEmpty()
+
+            assertTrue(description.startsWith("the /"), description.take(40))
+            assertTrue(description.length <= SessionTitle.SAMPLE_LENGTH, "${description.length}")
+        }
     }
 
     // A pasted log or a specification: what the conversation is about stands in its opening lines, and

@@ -1066,6 +1066,11 @@ type ShellMessageBody =
          * setting - reads as on, which is what the browser does by itself (see ClaudePreferences.spellcheck).
          */
         spellcheck?: boolean
+        /**
+         * Whether the feed has its timeline, a dot per message of the person. Unset - a plugin older than the
+         * setting - reads as off, which is the default (see ClaudePreferences.timeline).
+         */
+        timeline?: boolean
       }
       /**
        * Which of Claude Code's settings layers this project's conversations are started with - '' for
@@ -1418,6 +1423,8 @@ type ShellMessageBody =
   | { type: 'shareEditor'; on: boolean }
   /** The same, for whether the text fields check spelling - changed in this or another window. */
   | { type: 'spellcheck'; on: boolean }
+  /** The same, for whether the feed has its timeline - changed in this or another window. */
+  | { type: 'timeline'; on: boolean }
   /**
    * The anonymous usage statistics' state on this machine: whether the question has been answered, and when
    * a report last went through (zero for never). Not to be confused with `usage` above, which is the
@@ -1443,7 +1450,21 @@ type ShellMessageBody =
    * than showing a stump in silence.
    */
   | { type: 'restoreStarted'; sessionId: string; from: number; truncated?: boolean }
-  | { type: 'restoreFinished'; sessionId: string; upTo: number }
+  /**
+   * The close of that handover. The three optional fields come to a phone handed only the end of a turn
+   * still under way, whose opening may lie before that end (see RunningTurn in mobile/feed.ts):
+   * `runningSeq` names the journal entry that opened the turn - a reference, not this message's number -
+   * `runningSince` is its moment and `workingSince` the moment the work asked for began, both by the
+   * IDE's clock.
+   */
+  | {
+      type: 'restoreFinished'
+      sessionId: string
+      upTo: number
+      runningSeq?: number
+      runningSince?: number
+      workingSince?: number
+    }
   /**
    * The answer being printed at this very moment, as far as it has got. The deltas it is made of are
    * not kept in the journal (they are superseded by the finished block a moment later), so a client
@@ -1577,9 +1598,22 @@ type ShellMessageBody =
        * ClaudeHistory.opening), so this is both the answer to "is there more above" - the mark over the
        * feed is drawn by it - and the `before` of the next historyPage request.
        *
-       * Absent means the beginning is on screen: there is nothing further back to ask for.
+       * Absent means the beginning is on screen: there is nothing further back to ask for - unless this
+       * was a [tail].
        */
       cursor?: string
+      /**
+       * How many messages of the person stand above [cursor] (see ClaudeHistory.isPrompt) - what the ones on
+       * screen are numbered on from before all of them are loaded. Not the whole of them: a message sent while
+       * the replay was on its way stands on screen too, and is not one of those counted. Absent where the IDE
+       * did not count: after a [tail], and in a long fork, whose first part lies in another transcript.
+       */
+      promptsAbove?: number
+      /**
+       * What was replayed went under the feed rather than in place of it - the turns made in the IDE's
+       * terminal (see replayTerminalTail in the hub). It says nothing about what lies above the feed.
+       */
+      tail?: boolean
     }
   /** The answer to a request to pick a file, a folder or an image through the IDE's dialog. */
   | { type: 'picked'; kind: 'file' | 'dir' | 'img'; value: string }
@@ -2614,8 +2648,18 @@ export type WebviewMessage =
    *
    * `text` is the same answer as ordinary text, in case there is nobody left waiting for it (the
    * conversation has been restarted since): then it travels as the next message.
+   *
+   * `tokens` are the pieces the feed draws the answer from. No screen draws it on the press, the one it was
+   * given on included: it comes back to all of them as a promptEcho, and only if the answer was taken.
    */
-  | { type: 'askAnswer'; sessionId: string; id: string; answers: Record<string, string>; text: string }
+  | {
+      type: 'askAnswer'
+      sessionId: string
+      id: string
+      answers: Record<string, string>
+      text: string
+      tokens?: unknown
+    }
   /**
    * The question was closed without an option being picked: the person will answer in their own words
    * in the input field. The agent gets a refusal of its call - silence would leave the turn standing on
@@ -2725,6 +2769,8 @@ export type WebviewMessage =
   | { type: 'setShareEditor'; on: boolean }
   /** Whether the panel's text fields check spelling - machine-wide (see ClaudePreferences.spellcheck). */
   | { type: 'setSpellcheck'; on: boolean }
+  /** Whether the feed has its timeline - machine-wide (see ClaudePreferences.timeline). */
+  | { type: 'setTimeline'; on: boolean }
   /** Which indicators around the input field are switched off - the whole list (see indicators.ts). */
   | { type: 'setHiddenIndicators'; hidden: string[] }
   /**
@@ -2748,10 +2794,10 @@ export type WebviewMessage =
   /**
    * Which cursor the CSS under the mouse asks for.
    *
-   * Needed because the embedded browser renders offscreen (the platform switches that on itself,
-   * ignoring the request for a window): the page lives in a separate process, and its cursor does not
-   * reach the IDE's window - there is always an arrow there, however much cursor is set in the styles.
-   * So the shell sets the cursor and the page only says which one.
+   * Needed because the embedded browser renders offscreen (the platform's own choice - see
+   * WebviewHost.createBrowser): the page's cursor does not reach the IDE's window - there is always an
+   * arrow there, however much cursor is set in the styles. So the shell sets the cursor and the page only
+   * says which one.
    */
   | { type: 'cursor'; cursor: string }
   /** A link (a PR number, for instance) - we open it in the system browser rather than in JCEF. */
@@ -2766,7 +2812,8 @@ export type WebviewMessage =
    *
    * `find` stands in for the line where there is no number to send: the CLI answers an edit with a
    * sentence rather than with a position, so what travels is the first line the edit added, and the place
-   * is looked up in the file on the other side.
+   * is looked up in the file on the other side. `section` is looked up there as well: the heading a markdown
+   * link named, `first-steps` for `## First steps`.
    */
   | {
       type: 'openFile'
@@ -2776,6 +2823,7 @@ export type WebviewMessage =
       /** The end of a range the reference named - then the editor selects it rather than only going there. */
       endLine?: number
       endColumn?: number
+      section?: string
       find?: string
     }
   /**
@@ -3341,7 +3389,7 @@ export type VoiceHotkeyGlyph = '' | 'option' | 'command' | 'win' | 'mouse' | 'le
  * The panel's own keys (see PanelKeys.kt): the IDE's actions, named the way the page is told about them.
  * The ids are the wire's - the Kotlin enum spells them the same.
  */
-export type PanelKeyCommand = 'nextTab' | 'previousTab' | 'newTab' | 'closeTab' | 'reopenTab' | 'queue' | 'terminal'
+export type PanelKeyCommand = 'nextTab' | 'previousTab' | 'newTab' | 'closeTab' | 'reopenTab' | 'queue' | 'terminal' | 'previousPrompt' | 'nextPrompt' | 'firstPrompt' | 'toBottom'
 
 /**
  * Every key the IDE names for the page: the commands above, and the IDE's own action that brings the panel

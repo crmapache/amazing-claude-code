@@ -55,6 +55,10 @@ every JetBrains IDE from 2026.1 on, **Android Studio included**.
   stops the turn.
 - **Your unsaved buffers** are written before a turn, and files the agent changed are
   re-read at once.
+- **A commit message in your repository's own words.** A button on the commit message
+  field writes one from the ticked changes, after the way its last ten commits are worded -
+  language, prefixes, how much they say. Nothing is committed, and Ctrl+Z gives back what
+  was in the field.
 - **`!` runs a command in your own shell**, chips and all; the output travels with your
   next message, costing no turn and no permission prompt.
 - **Answer it from your phone** - off by default, paired by QR code, end to end encrypted,

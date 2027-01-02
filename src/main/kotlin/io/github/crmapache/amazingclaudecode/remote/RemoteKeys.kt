@@ -95,13 +95,14 @@ internal object RemoteKeys {
 
     /** The shared secret with one device, from which its two direction keys are derived. */
     fun deviceSecret(agentId: String, deviceId: String): ByteArray? =
-        PasswordSafe.instance.get(attributesFor("remote-device-$agentId", deviceId))
+        (PasswordSafe.instance.get(deviceAttributes(agentId, deviceId))
+            ?: PasswordSafe.instance.get(sharedAttributes(agentId, deviceId)))
             ?.getPasswordAsString()
             ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
 
     fun rememberDevice(agentId: String, deviceId: String, secret: ByteArray) {
         PasswordSafe.instance.set(
-            attributesFor("remote-device-$agentId", deviceId),
+            deviceAttributes(agentId, deviceId),
             Credentials(deviceId, Base64.getEncoder().encodeToString(secret)),
         )
     }
@@ -118,7 +119,12 @@ internal object RemoteKeys {
      * machine with its lid shut - but that word is a courtesy on top of this, not a part of it.
      */
     fun forgetDevice(agentId: String, deviceId: String) {
-        PasswordSafe.instance.set(attributesFor("remote-device-$agentId", deviceId), null)
+        PasswordSafe.instance.set(deviceAttributes(agentId, deviceId), null)
+
+        // Only when the record under the shared name is this device's own: a store that deletes by the
+        // service name alone would take another device's key with it.
+        val shared = sharedAttributes(agentId, deviceId)
+        if (PasswordSafe.instance.get(shared) != null) PasswordSafe.instance.set(shared, null)
     }
 
     fun forgetIdentity(agentId: String) {
@@ -174,6 +180,20 @@ internal object RemoteKeys {
     }
 
     private const val SEPARATOR = ":"
+
+    /**
+     * A service name of its own for every device, not only a user name.
+     *
+     * The IDE's own KeePass store - what Windows uses unless told otherwise - keeps one record per
+     * service name and replaces it whatever the user name says. Under one name for all of them, pairing
+     * a device erased the key of the one paired before it, which stayed in the list and never got in again.
+     */
+    private fun deviceAttributes(agentId: String, deviceId: String): CredentialAttributes =
+        attributesFor("remote-device-$agentId-$deviceId", deviceId)
+
+    /** The name all devices shared before that. Read and deleted, never written: a key may still be there. */
+    private fun sharedAttributes(agentId: String, deviceId: String): CredentialAttributes =
+        attributesFor("remote-device-$agentId", deviceId)
 
     private fun attributesFor(subsystem: String, key: String): CredentialAttributes =
         CredentialAttributes(generateServiceName(SERVICE, subsystem), key)

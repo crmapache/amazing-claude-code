@@ -491,6 +491,11 @@ internal object RemoteCommands {
          */
         "setSpellcheck",
         /**
+         * Whether the desk panel's feed has its timeline (see ClaudePreferences.timeline) - a machine setting
+         * about a strip the phone does not draw at all.
+         */
+        "setTimeline",
+        /**
          * Putting back the files a turn changed. The phone draws the list and nothing on it to press: a revert
          * is decided looking at the file, and the file is on the desk. The rows show there as put back all the
          * same, because the outcome is said to every client.

@@ -26,7 +26,7 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * The panel's own keys: the next and the previous tab, a new one, closing the one on screen, opening again the
- * one closed last, and Queue.
+ * one closed last, Queue, and the walk over one's own messages in the conversation on screen.
  *
  * They are actions of the IDE rather than keys the page listens for, because the IDE has the keyboard
  * first. A press reaches the keymap before the embedded browser sees it, so a page listening for Cmd+W
@@ -57,6 +57,10 @@ internal object PanelKeys {
         REOPEN_TAB("AmazingClaudeCode.ReopenTab", "reopenTab"),
         QUEUE("AmazingClaudeCode.QueueMessage", "queue"),
         TERMINAL("AmazingClaudeCode.ContinueInTerminal", "terminal"),
+        PREVIOUS_PROMPT("AmazingClaudeCode.PreviousPrompt", "previousPrompt"),
+        NEXT_PROMPT("AmazingClaudeCode.NextPrompt", "nextPrompt"),
+        FIRST_PROMPT("AmazingClaudeCode.FirstPrompt", "firstPrompt"),
+        TO_BOTTOM("AmazingClaudeCode.ToBottom", "toBottom"),
     }
 
     /** What the panel does with a command - hung on the browser, found again from wherever the focus is. */
@@ -202,3 +206,12 @@ internal class QueueMessageAction : PanelKeyAction(PanelKeys.Command.QUEUE)
 
 /** Continue in terminal for the tab on screen (see TerminalDesk) - unbound until somebody binds it in Keymap. */
 internal class ContinueInTerminalAction : PanelKeyAction(PanelKeys.Command.TERMINAL)
+
+internal class PreviousPromptAction : PanelKeyAction(PanelKeys.Command.PREVIOUS_PROMPT)
+
+internal class NextPromptAction : PanelKeyAction(PanelKeys.Command.NEXT_PROMPT)
+
+/** The first one the feed has loaded: the conversation's own beginning would mean loading the whole of it. */
+internal class FirstPromptAction : PanelKeyAction(PanelKeys.Command.FIRST_PROMPT)
+
+internal class ToBottomAction : PanelKeyAction(PanelKeys.Command.TO_BOTTOM)
