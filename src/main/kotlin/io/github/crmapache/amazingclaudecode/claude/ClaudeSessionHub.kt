@@ -144,7 +144,8 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             onTurnStarted = { sessionId -> sendStatus(sessionId, SessionSnapshot.STATUS_RUNNING) },
             // The remembered list learns the new conversation now rather than at the end of the turn: the turn
             // may never end - the machine restarted under it, and the tab came back without it (see rememberTabs).
-            onConversationBorn = { sessionId -> if (tabs.contains(sessionId)) rememberTabs() },
+            // And at once: its transcript is on disk sooner than a write that waits (see TabMemory.remember).
+            onConversationBorn = { sessionId -> if (tabs.contains(sessionId)) rememberTabs(atOnce = true) },
             onMoveStopping = { sessionId -> sendTurnStopped(sessionId) },
             // The tab stands ready on the new account: idle, and with whatever was queued while the old
             // turn ran now free to go into the process the person's choice named.
@@ -1677,19 +1678,20 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
      * effort or mode applied, a draft, the tab on screen - and cheap when nothing changed, because the
      * memory writes only a list it has not written yet.
      */
-    private fun rememberTabs() {
+    private fun rememberTabs(atOnce: Boolean = false) {
         if (!ClaudePreferences.restoreTabs) return
 
         // One at a time: a list read on one thread and handed over after a newer one read on another
         // would be written last, and stand on disk until the next change.
-        synchronized(memory) { rememberTabsNow() }
+        synchronized(memory) { rememberTabsNow(atOnce) }
     }
 
-    private fun rememberTabsNow() {
+    private fun rememberTabsNow(atOnce: Boolean) {
         val list = tabs.tabs().map { tab -> tabSnapshot(tab).also { remembered[tab.id] = it.copy(draft = null, pins = emptyList()) } }
 
         memory.remember(
             TabMemory.State(active = activeTab?.takeIf { tabs.contains(it) }, tabs = list, closed = closedTabs.chats()),
+            atOnce,
         )
     }
 

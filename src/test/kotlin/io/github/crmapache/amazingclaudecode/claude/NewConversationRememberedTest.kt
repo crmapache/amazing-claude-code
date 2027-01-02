@@ -1,7 +1,6 @@
 package io.github.crmapache.amazingclaudecode.claude
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import java.nio.file.Files
 import java.util.UUID
 
 /**
@@ -55,30 +54,13 @@ class NewConversationRememberedTest : BasePlatformTestCase() {
         // The process names the conversation, and the turn goes on.
         hub.conversations.conversation(tab)!!.heard("""{"type":"system","subtype":"init","session_id":"$conversation"}""" + "\n")
 
-        val saved = rememberedTab(conversation)
+        // Read right away, with nothing waited for: a write put off for a moment is a moment to lose the tab in.
+        val saved = TabMemory.decode(TabMemory.fileFor(project.basePath).readText())
+            ?.tabs
+            ?.firstOrNull { it.id == tab && it.conversationId == conversation }
         assertNotNull("the tab is on disk with its conversation", saved)
         // And it is a tab that comes back after a restart.
         val back = TabMemory.restorable(TabMemory.State(active = null, tabs = listOf(saved!!), closed = emptyList()))
         assertEquals(listOf(conversation), back.tabs.map { it.conversationId })
-    }
-
-    /** The test's tab as the file holds it once it holds [conversation] - the write waits a moment (WRITE_DELAY_MS). */
-    private fun rememberedTab(conversation: String): TabMemory.Tab? {
-        val file = TabMemory.fileFor(project.basePath)
-        val deadline = System.currentTimeMillis() + 5_000
-
-        while (System.currentTimeMillis() < deadline) {
-            // Read the NIO way: on Windows it leaves the file free to be replaced, as the memory replaces it on
-            // every write - a plain stream held open at that moment would fail the write, and it is not retried.
-            val saved = runCatching { TabMemory.decode(Files.readString(file.toPath())) }.getOrNull()
-                ?.tabs
-                ?.firstOrNull { it.id == tab && it.conversationId == conversation }
-            if (saved != null) {
-                return saved
-            }
-            Thread.sleep(50)
-        }
-
-        return null
     }
 }
