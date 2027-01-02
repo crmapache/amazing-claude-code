@@ -1,9 +1,12 @@
 package io.github.crmapache.amazingclaudecode.editor
 
+import io.github.crmapache.amazingclaudecode.claude.HostOs
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +15,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -50,6 +54,81 @@ class WorkTreeSnapshotsTest {
     }
 
     private fun WorkTreeSnapshots.Content?.text(): String? = (this as? WorkTreeSnapshots.Content.Bytes)?.bytes?.toString(Charsets.UTF_8)
+
+    @Test
+    fun `tabs waiting before a scan share it but even a single later edit needs a new scan`() = overlappingScans(false)
+
+    @Test
+    fun `a transient git failure leaves the other tabs a chance to take their snapshot`() = overlappingScans(true)
+
+    private fun overlappingScans(failFirst: Boolean) {
+        if (failFirst) File(temp, "fail-once").createNewFile()
+        git("init", "-q")
+        write("a.ts", "first\n")
+        // Hold the first git before it locates the repository, then again after add has read the file.
+        // The gates live outside the work tree, so opening one cannot change a snapshot.
+        val shim = File(temp, "git-gate").apply {
+            writeText(
+                """
+                #!/bin/sh
+                case "$3" in
+                  add)
+                    if [ -f ../fail-once ]; then mv ../fail-once ../failed; exit 1; fi ;;
+                  rev-parse|write-tree)
+                    touch "../entered-$3"
+                    while [ ! -f "../release-$3" ]; do sleep 0.02; done ;;
+                esac
+                exec git "$@"
+                """.trimIndent(),
+            )
+            assertTrue(setExecutable(true))
+        }
+        // Windows starts no script by its first line: there git runs it, with the shell it brings along. An alias runs
+        // at the top of the repository, and that is where the script counts its gates from.
+        val launcher = if (HostOs.isWindows) {
+            File(temp, "git-gate.cmd").apply { writeText("@git -c \"alias.gate=!sh ../git-gate\" gate %*\r\n") }
+        } else {
+            shim
+        }
+        // As patient as the waits below: a git given up on sooner would fail this test for being slow.
+        val store = WorkTreeSnapshots(storage, git = launcher.path, timeoutMs = 30_000)
+        val jobs = List(4) { FutureTask { store.take(repo) } }
+        val tabs = jobs.map { job -> thread(start = false, isDaemon = true) { job.run() } }
+        fun waitFor(message: String, ready: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (!ready() && System.nanoTime() < deadline) Thread.sleep(2)
+            assertTrue(ready(), message)
+        }
+        fun release(command: String) = File(temp, "release-$command").createNewFile()
+        try {
+            tabs.first().start()
+            waitFor("no repository lookup") { File(temp, "entered-rev-parse").exists() }
+            for (tab in tabs.slice(1..2)) {
+                tab.start()
+                waitFor("the tab did not join the lookup") { tab.state == Thread.State.BLOCKED }
+            }
+            release("rev-parse")
+            waitFor("git did not read the first version") { File(temp, "entered-write-tree").exists() }
+            write("a.ts", "second version\n")
+            tabs.last().start()
+            waitFor("the last tab did not wait for the index") { tabs.last().state == Thread.State.BLOCKED }
+            release("write-tree")
+
+            val results = jobs.map { it.get(30, TimeUnit.SECONDS) }
+            val early = assertNotNull(results[1])
+            if (failFirst) assertNull(results[0]) else assertSame(early, results[0])
+            assertSame(early, results[2])
+            val late = assertNotNull(results[3])
+            assertEquals(listOf("a.ts"), store.changes(early, late)?.map { it.file.name })
+            write("b.ts", "another edit\n")
+            val next = assertNotNull(store.take(repo))
+            assertEquals(listOf("b.ts"), store.changes(late, next)?.map { it.file.name })
+        } finally {
+            release("rev-parse")
+            release("write-tree")
+            for (tab in tabs) tab.join(10_000)
+        }
+    }
 
     @Test
     fun `a lock a stopped git left in the store does not stop the next snapshot`() {
@@ -122,14 +201,17 @@ class WorkTreeSnapshotsTest {
         committed("a.ts" to "a\n")
         assertNull(WorkTreeSnapshots(storage, git = File(temp, "no-such-git").path).take(repo))
 
-        // `exec`, so the process stopped is the one holding the output open, not a shell waiting on its child.
-        val hanging = File(temp, "hanging-git").apply {
-            writeText("#!/bin/sh\nexec sleep 30\n")
+        // `exec`, so the process stopped is the one holding the output open, not a shell waiting on its child. On
+        // Windows a batch file that counts by itself, for the same reason - for minutes, far past the limit below, but
+        // not for good.
+        val hanging = File(temp, if (HostOs.isWindows) "hanging-git.cmd" else "hanging-git").apply {
+            writeText(if (HostOs.isWindows) "@for /l %%i in (1,1,1000000000) do @rem\r\n" else "#!/bin/sh\nexec sleep 30\n")
             assertTrue(setExecutable(true))
         }
         val started = System.nanoTime()
         assertNull(WorkTreeSnapshots(storage, git = hanging.path, timeoutMs = 200).take(repo))
         val took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        assertTrue(took >= 200, "it did not hang, so nothing was given up: ${took} ms")
         assertTrue(took < 10_000, "given up after the timeout, not after the git: ${took} ms")
     }
 

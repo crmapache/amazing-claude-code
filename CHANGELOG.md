@@ -9,6 +9,76 @@ commits.
 
 ## [Unreleased]
 
+## [0.13.82] - 2027-01-01
+
+- Fixed: the whole IDE could freeze, editor and menus included, when its built-in browser stopped answering. The panel is a page in that browser, and before handing it new messages it asked the browser a question and waited for the answer with no time limit; coming back to the IDE's window was then enough to stop the IDE itself. Now the panel talks to the browser apart from the rest of the IDE, and nothing waits for it. If the page stays silent for 15 to 20 seconds, a notice appears above the panel, and once the browser answers, everything goes on from where it stood. A browser that never answers again still needs a restart of the IDE, and while it is stuck, opening something else that is drawn by it, such as a Markdown preview, can still freeze the IDE.
+- Fixed: typing in the editor could fall behind while the panel was open, above all in 2026.3. Every frame of an animation in the panel is drawn by the same thread of the IDE that takes your keys, and 2026.3 lets a page draw up to 120 frames a second, which even one pulsing dot reaches. The panel now draws at most 30. In a test on Windows with two projects open, that thread was busy 94% of the time before and about a third of it with this limit. If you have set a lower limit in the IDE's registry, yours is kept.
+- Changed: the holiday lights and snow rest after half a minute without the mouse or a key in the panel, and go on from the same spot when you come back. They used to draw all day in a panel nobody was looking at.
+- Fixed: a link to a file in an answer, such as `[the plan](docs/plan.md)`, was shown with its brackets, and a click on it looked for a file that does not exist. Now you see the words as a link, and a click opens the file in the editor: on the line if the link names one (#L12), or on the heading if it names a section. Hover over the link to see which file it leads to. A copy of the answer keeps the address. On the phone, where there is no editor, you see just the words.
+- Fixed: a name with an underscore could spoil a link or a piece of code later in the same line.
+- Fixed: on a Mac, a click on a folder outside the project could start a program, because a program there is a folder too. Now the folder is selected in Finder and nothing is started.
+- Fixed: on Windows, a path written with mixed slashes, such as `/\host\share`, could still be opened as a network path, which sends your machine to a server that somebody else named. Such paths are now refused, like the ones written in the usual way.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.81] - 2026-12-30
+
+- Fixed: pairing a second device with an IDE could lock the first one out. The first one worked until its next reconnect and then stayed on "Connecting…" or "no IDE is answering", while the IDE still listed it as paired. This happened where the IDE keeps passwords in its own KeePass file, which is the default on Windows: the keys of all devices were filed under one name there, so each new key replaced the one before it. Now every device has a place of its own. A key that was already replaced cannot be brought back, so pair that device once more.
+- Fixed: a device whose key was lost got no answer at all, and the phone could only guess that the IDE was asleep. Now it is told "That IDE no longer knows this device", and this stays on the screen until the IDE takes the device back. A device whose access you had revoked already got that message, but on the phone it gave way to "no IDE is answering" after a few seconds and to "Connecting…" at every reconnect.
+- Fixed: after pairing a phone again with an IDE it already had in its list, the page went on using the old pairing until you reloaded it.
+- Fixed: a conversation opened on the phone in the middle of a long turn looked finished. There was no "Running" row, no Stop and no working time, although Claude was still at work. The phone gets only the latest part of a long conversation, and the start of the turn was no longer in it. Now the IDE tells the phone that a turn is under way and when it began.
+- Fixed: a turn that began or ended at the very moment the phone was loading the conversation was shown there as it had been before, until something else was said in it.
+- Fixed: on the phone, the working time of a new request could be counted from an earlier one, if background agents of that earlier request were still running. Now each request starts its own count, as in the panel.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.80] - 2026-12-28
+
+- Added: a button on the commit message field writes the message for you. Claude Code reads the changes ticked in the Commit window and words the message the way the repository's last ten commits are worded: their language, their prefixes, how much they say. Only what the commit will contain is sent, so from a partly ticked file only the ticked lines go. The new message replaces the one in the field, and undo brings the old one back; press the button again while it writes to stop it. Nothing is committed. It is a short run of its own on Sonnet, on the account you have chosen, and it costs your open conversations no context. The button has no key by default; you can give it one in Settings | Keymap.
+- Added: a timeline of the conversation, for finding what you asked an hour ago. It is a column of dots to the left of the feed, one for each message you sent. The dot of the message you are reading is larger and carries its number, and a gold dot means that something in that exchange is pinned. Rest the pointer on the dots to see your messages as a list, click one to go to it, or turn the wheel over them to go message by message. It takes a little width from the feed, so it is off until you turn it on: Settings, Appearance, "Show conversation timeline". The phone does not have it.
+- Added: keys for going to your previous and next message, with the timeline or without it. On Windows and Linux they are Alt+Up and Alt+Down while the focus is in the panel. On a Mac those keys move the caret in the message field, so there the two have no key until you give them one in Settings | Keymap. Two more actions there, with no key anywhere, go to your first loaded message and to the bottom of the conversation.
+- Fixed: a long message waiting in the queue could hang the tab. It never reached the agent, the tab went on showing that it was working, and neither Stop nor Force stop helped. The panel could not read what Claude Code was saying while it was still handing your message over, and when both had a lot to say, each waited for the other. On Windows a message of a few thousand characters could be enough; on macOS and Linux it took a much longer one, or a picture. Reading and writing no longer wait for each other, and Stop does not wait for them either.
+- Fixed: a message could be lost without a word if it was sent just as the panel was restarting Claude Code, for example after you added an MCP server. The tab then stayed busy with nothing going on in it. Now the panel says that Claude did not take the message and asks you to send it again, and the tab is free.
+- Fixed: a slash command sent with a picture was not carried out. It reached the agent as plain text, and the agent often answered that it had no such skill. Claude Code recognizes a command only when its text comes last in the message, and the panel put the pictures after it.
+- Fixed: a question left unanswered did not come back after a restart of the IDE if Claude had changed a file in the same turn, so there was nothing to answer it with. The list of changed files took the last place in the feed, and the panel decided that the conversation had moved on.
+- Fixed: your answer to a question was not shown on every screen. Given on the phone, it appeared neither there nor at the desk, and one given at the desk was gone after the panel reloaded. Now every screen shows it, and it stays.
+- Fixed: a question that had come back after a restart could be answered twice, once at the desk and once on the phone, because answering it on one screen left it open on the other. If you wrote a message instead of answering, the question stayed open through the whole next turn. Now an answer, the cross or a new message closes it everywhere.
+- Fixed: a conversation started with a slash command and some text after it, such as "/fix REVIEW.md", did not get its name. The tab kept a rough one, and after it was opened again it was named after whatever message came next.
+- Fixed: on the MCP screen, servers stayed on "connecting…" although they were already working. Claude Code calls every server that while it starts and does not report when it changes, and the panel asked only once. Now it goes on asking until they settle.
+- Fixed: reconnecting an MCP server that does not respond ended with "timed out", because the panel stopped waiting before Claude Code did. Now you see the reason Claude Code gives, and the list is updated. If the tab is closed or goes to sleep meanwhile, the button no longer stays on "Reconnecting…".
+- Fixed: after a conversation came back from the terminal to the chat, the messages above the loaded part could no longer be reached. The panel took the part it had loaded for the whole conversation.
+- Fixed: with the out-of-process mode of the IDE's built-in browser turned off, the panel was drawn over tool windows in Undock mode and hid part of them.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.79] - 2026-12-22
+
+- Fixed: answering or writing from a phone into a tab that had been closed at the desk opened a new conversation, one that began with your answer and knew nothing about the question. A phone that was offline while the tab was closed went on showing it with the question still open. Now that chat is cleared on the phone when it reconnects, and nothing sent to a closed tab opens a new one: a message stays on the phone as "Not delivered" with Retry.
+- Added: if the tab closes before your answer to a question arrives from the phone, the phone says that the answer was not sent and shows its text, so you can copy it. The notice appears on any screen of the phone.
+- Fixed: a message queued from the phone could be lost if the tab was closed at the very moment the message was leaving the queue. It now comes back with the tab when you open the tab again, and waits for your next message.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.78] - 2026-12-22
+
+- Fixed: several conversations working at once loaded the processor more than they had to, and the longer the open chat, the worse it got. Every piece of an answer in any tab made the whole panel update, the open chat included, even when nothing in it had changed. Now a tab in the background leaves the open chat alone, and a growing answer no longer goes through the messages above it. In our test on a Mac with four long chats writing at once, WebStorm, the panel and Claude Code together took about 70% of one processor core instead of 98%. With short chats there is little difference.
+- Fixed: a closed panel kept drawing. The built-in browser is not told that its tool window was hidden, so it went on typing out answers and moving the indicators where nobody could see them. Now it pauses while the panel is hidden and shows everything that has arrived the moment you open it; the conversations themselves, sounds and questions carry on as before. In the same test this took the load with the panel closed from 69% of a core to 19%.
+- Fixed: to list the files a turn changed, every tab scanned the project with git on its own at the start and at the end of a turn. Tabs of one project that start or finish together now share a scan, so they also wait less before the turn begins.
+- Fixed: the messages of a closed tab stayed in memory until the panel was reloaded if the tab had pinned messages or was closed from another window.
+- Fixed: the model menu named outdated versions. It offered Opus 5, Fable 5.1, Sonnet 5 and Haiku 4.5 while the button under it said 5.6, 5.2, 5.6 and 5.5 for the same choices; the right model ran, only the text was wrong. The version now comes from Claude Code's own list, so a new model needs no update of the plugin. It is also read from the names used by Amazon Bedrock, Google Vertex AI and proxies, and the button no longer shortens Opus 4.5 to Opus 4 on Vertex AI.
+- Fixed: with several accounts, the model lists for new chats, in the settings and on a paired phone, could come from another account. They now always belong to the account a new chat will run on.
+- Fixed: on Google Vertex AI, a conversation opened from the history could start on the default model instead of its own, because Vertex AI writes the date in a model's name differently from the answers it signs.
+- Fixed: on the phone, you could not switch between two addresses of the same model, for example in two regions, and the new chat form could send a model that was no longer in the list.
+- Note for phones: reload the page in your browser after this one - the phone keeps the previous client until you do.
+
+## [0.13.77] - 2026-12-21
+
+- Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on, 8.23.4. That release closes two published security advisories. One of them concerns a relay directly: a client that sent a message in a great many tiny pieces could keep the relay busy for seconds at a time, and everybody else's messages waited; the other is about compressed messages, which the relay does not accept. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
+
+## [0.13.76] - 2026-12-18
+
+- Changed: a small internal update with no visible effect. Voice input listens in the language picked in its settings, and that choice goes to Deepgram as a language code. New tests now check the list of languages the settings offer: a saved choice is used only while the list still offers it, and anything else, including no choice at all, is heard as English; every language is listed once, in a fixed order, under a code written the way Deepgram takes it, with its own name and its English one. The plugin's own code is unchanged. The plugin works exactly as before.
+
+## [0.13.75] - 2026-12-16
+
+- Changed: a small internal cleanup with no visible effect. When rewriting a prompt or a search by the model fails, the panel shows what Claude Code said as a single line, cut short if it runs long. The two features did this with their own copies of the same code; they now share one, and each keeps its own length limit and its own message for a failure that came with no words. New tests check that shortening on its own. The plugin works exactly as before.
+
 ## [0.13.74] - 2026-12-14
 
 - Changed: a small maintenance update with no visible effect. The relay server that passes messages between the IDE and a paired phone now requires the latest release of the WebSocket library it runs on. That release closes published security advisories about ways a malicious client could make a relay run out of memory or crash. The relay at relay.mzpizote.com is rebuilt with it; if you run a relay of your own, rebuild it from this version. The plugin and the phone client are unchanged and work exactly as before.
@@ -1220,7 +1290,15 @@ commits.
 
 - First public release.
 
-[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...HEAD
+[Unreleased]: https://github.com/crmapache/amazing-claude-code/compare/0.13.82...HEAD
+[0.13.82]: https://github.com/crmapache/amazing-claude-code/compare/0.13.81...0.13.82
+[0.13.81]: https://github.com/crmapache/amazing-claude-code/compare/0.13.80...0.13.81
+[0.13.80]: https://github.com/crmapache/amazing-claude-code/compare/0.13.79...0.13.80
+[0.13.79]: https://github.com/crmapache/amazing-claude-code/compare/0.13.78...0.13.79
+[0.13.78]: https://github.com/crmapache/amazing-claude-code/compare/0.13.77...0.13.78
+[0.13.77]: https://github.com/crmapache/amazing-claude-code/compare/0.13.76...0.13.77
+[0.13.76]: https://github.com/crmapache/amazing-claude-code/compare/0.13.75...0.13.76
+[0.13.75]: https://github.com/crmapache/amazing-claude-code/compare/0.13.74...0.13.75
 [0.13.74]: https://github.com/crmapache/amazing-claude-code/compare/0.13.73...0.13.74
 [0.13.73]: https://github.com/crmapache/amazing-claude-code/compare/0.13.72...0.13.73
 [0.13.72]: https://github.com/crmapache/amazing-claude-code/compare/0.13.71...0.13.72

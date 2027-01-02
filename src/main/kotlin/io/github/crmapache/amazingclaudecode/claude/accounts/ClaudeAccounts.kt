@@ -333,7 +333,7 @@ internal class ClaudeAccounts {
         // the identifier its transcript signs answers with, which need not be the spelling that was
         // typed in. The cost is a name whose family collides with a real one ("opus-legacy") lifting the
         // clamp off that family; adding such a name is saying that this provider serves it.
-        if (ClaudePreferences.customModels.any { ModelNames.same(it, model) }) return true
+        if (ClaudePreferences.customModels.any { ModelNames.same(it, model) || ModelNames.sameBuild(it, model) }) return true
 
         // By name rather than by string: one model reaches this from three directions under three
         // spellings, and a plain comparison answered "no" about models the account runs perfectly well -

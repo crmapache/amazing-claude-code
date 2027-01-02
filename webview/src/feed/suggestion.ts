@@ -16,8 +16,8 @@ export const withoutSuggestion = (state: PanelState): PanelState =>
     : { ...state, suggestion: undefined, suggestionDeclined: undefined }
 
 /**
- * Whether a keystroke in the field changes anything about the guess - asked by App before it says so, because
- * every word said to the panels rebuilds them all, and this would be every keystroke.
+ * Whether a keystroke changes anything about the guess. App checks before dispatching so that subsequent
+ * keystrokes can stay in the field without going through the conversation reducer.
  *
  * Once per turn: the first keystroke after the turn has ended ends that turn's guess, whether the guess has
  * arrived by then or is still on its way - typed and wiped before it came, the field is as touched as one typed

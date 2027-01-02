@@ -6,6 +6,7 @@ import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
 import io.github.crmapache.amazingclaudecode.claude.ClaudeHistory
 import io.github.crmapache.amazingclaudecode.claude.ClaudeSessionHub
+import io.github.crmapache.amazingclaudecode.claude.OneOffAnswer
 import io.github.crmapache.amazingclaudecode.claude.SessionSnapshot
 import io.github.crmapache.amazingclaudecode.feedback.DiagnosticsLog
 import io.github.crmapache.amazingclaudecode.stats.StatsLedger
@@ -146,7 +147,7 @@ internal class SearchDesk(private val project: Project, private val hub: ClaudeS
                 onError = { message ->
                     if (runs.finished(id)) return@find
                     DiagnosticsLog.note(DiagnosticsLog.SEARCH, "a model search failed")
-                    answer(clientId, asker, id, emptyList(), emptyList(), error = shortError(message))
+                    answer(clientId, asker, id, emptyList(), emptyList(), error = OneOffAnswer.shortError(message, "The search failed.", ERROR_LIMIT))
                 },
                 onResult = { picked ->
                     if (runs.finished(id)) return@find
@@ -263,12 +264,6 @@ internal class SearchDesk(private val project: Project, private val hub: ClaudeS
         reason?.takeIf { it.isNotBlank() }?.let { put("reason", it) }
     }
 
-    /** The CLI can be verbose when it is unhappy; the strip above the results has room for one line. */
-    private fun shortError(message: String): String {
-        val line = message.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "The search failed."
-        return if (line.length > ERROR_LIMIT) "${line.take(ERROR_LIMIT)}…" else line
-    }
-
     companion object {
         const val SCOPE_CHAT = "chat"
 
@@ -280,6 +275,7 @@ internal class SearchDesk(private val project: Project, private val hub: ClaudeS
         const val TEXT_LOCAL = 3_000
         const val TEXT_REMOTE = 1_200
 
+        /** How much of a failed search's complaint fits in the strip above the results: one line of it. */
         private const val ERROR_LIMIT = 160
 
         /** Late enough not to compete with the IDE's own opening of the project, early enough to be done before anybody searches. */

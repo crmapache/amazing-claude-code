@@ -16,7 +16,7 @@ import { ChoiceList, ChoiceOption } from './Choices'
 import s from './sideMenu.module.css'
 
 /**
- * How the panel looks: its text size, its font and its theme.
+ * How the panel looks: its text size, its font, its theme and whether the feed has its timeline.
  *
  * The size stands first, and for a reason of geometry rather than importance: it is applied by zooming the
  * whole page (see IdeTypography.kt), this screen included, and a control moves under the pointer by as
@@ -38,6 +38,8 @@ export const Appearance = ({
   onFontFamily,
   onOpenFonts,
   onTheme,
+  timeline,
+  onTimeline,
 }: {
   t: Dict
   size: TextSize
@@ -51,6 +53,9 @@ export const Appearance = ({
   /** The list of fonts, a screen of its own (see FontFamilies): a few dozen names do not fit in a row. */
   onOpenFonts: () => void
   onTheme: (theme: ThemeChoice) => void
+  /** Whether the feed has its timeline (see ConversationTimeline). */
+  timeline: boolean
+  onTimeline: (on: boolean) => void
 }) => {
   const following = size.chosen === TEXT_SIZE_FOLLOW
   const drawn = drawnSize(size)
@@ -162,6 +167,20 @@ export const Appearance = ({
         on={theme === 'light'}
         onPick={() => onTheme('light')}
       />
+
+      <span className={`${s.screenLabel} ${s.listLabel} ${s.listLabelNext}`}>{t.appearance.conversation}</span>
+
+      {/* A switch rather than two rows with a tick: there is nothing to choose between, only something to have
+          or not to have. */}
+      <button type="button" className={s.switchRow} onClick={() => onTimeline(!timeline)} aria-pressed={timeline}>
+        <span className={s.switchText}>
+          <span className={s.switchLabel}>{t.appearance.timeline}</span>
+          <span className={s.switchHint}>{t.appearance.timelineHint}</span>
+        </span>
+        <span className={`${s.switchTrack} ${timeline ? s.switchTrackOn : ''}`}>
+          <span className={`${s.switchKnob} ${timeline ? s.switchKnobOn : ''}`} />
+        </span>
+      </button>
     </div>
   )
 }

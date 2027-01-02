@@ -79,6 +79,12 @@ export interface TextPart {
   math?: boolean
   /** The URL, when the piece is a link (a markdown link or a bare http/https address in the text). */
   href?: string
+  /**
+   * Where a markdown link leads when that is a file rather than an address - `[the plan](docs/plan.md#steps)` -
+   * exactly as it was written. The screen shows the words alone and reads the place out of this (see linkRef);
+   * a copy puts it back, or it would carry off the words and leave the file behind.
+   */
+  file?: string
 }
 
 /** How a table's column is aligned - from the separator row (`:---`, `---:`, `:---:`). */
@@ -578,10 +584,14 @@ export interface AskItem {
    * This question came back with a conversation opened from the history rather than being asked by a
    * turn happening now (see revivedAsk).
    *
-   * Nothing in the panel's behaviour turns on it - the card is answered exactly like any other - it is
-   * only what the card says about itself. Its usual two lines are both false here: there is no run for
-   * the question to block and none for the answer to continue, because the process that asked died with
-   * the IDE. The answer goes on as the next message instead, and the card says so.
+   * The card is answered exactly like any other, but says something else about itself. Its usual two
+   * lines are both false here: there is no run for the question to block and none for the answer to
+   * continue, because the process that asked died with the IDE. The answer goes on as the next message
+   * instead, and the card says so.
+   *
+   * And a message written past the card, or its call coming back after all, closes it by this mark (see
+   * closeRevivedAsk and applyToolResults in build.ts): a live turn's question is closed by the IDE, and of
+   * this one the IDE holds no record.
    */
   reopened?: boolean
   /**

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { sameModel } from '../../catalog'
 import { AgentStreamView } from '../../components/AgentStreamView'
 import { fastModeShown } from '../../feed/fastMode'
 import { Feed } from '../../components/Feed'
@@ -305,6 +306,11 @@ export const Thread = ({
   /** The newest task list the agent sent - the one line the row above the field carries. */
   const todo = useMemo(() => latestTodo(feed.items), [feed.items])
 
+  // The machine may have switched accounts while this turn is still running on the previous one.
+  const running = feed.model ?? ''
+  const choice = feed.ownModelResolved
+  const model = choice && (running === feed.ownModel || sameModel(choice, running)) ? choice : running
+
   /** The box the feed scrolls in - where a selection has to be for the quote button to take it. */
   const threadBox = useRef<HTMLDivElement | null>(null)
 
@@ -481,7 +487,7 @@ export const Thread = ({
           photos={photos}
           context={context}
           run={{
-            model: feed.model ?? '',
+            model,
             effort: feed.effort ?? '',
             mode: feed.permissionMode ?? '',
             fast: fastModeShown(feed.fastMode, feed.fastReport),

@@ -175,6 +175,9 @@ export const ja: Dict = {
     ownFontSub: 'パネルだけ - エディターとターミナルはそのまま',
     ownFontChosen: (font) => `${font}（パネルだけ）`,
     fontsNote: 'このコンピューターの等幅フォントです。パネルはターミナルのように組まれるので、コードや表の桁がそろいます。',
+    conversation: '会話',
+    timeline: '会話のタイムラインを表示',
+    timelineHint: '自分のメッセージごとに点が 1 つ、会話の左側に並びます',
   },
 
   restoreTabs: {
@@ -755,7 +758,7 @@ export const ja: Dict = {
   keys: {
     note: 'キーはフォーカスがパネルにあるあいだ働きます。タブのキーは、IDE のキーマップでエディターのタブを切り替え・閉じるのと同じキーです。',
     notSet: '未設定',
-    keymapNote: 'タブのキー、順番待ち、パネルを開くキーは IDE のアクションです。Settings | Keymap で割り当てを変えられます。',
+    keymapNote: 'タブのキー、順番待ち、自分のメッセージの移動、パネルを開くキーは IDE のアクションです。Settings | Keymap で割り当てを変えられます。',
     openKeymap: 'Keymap で変更',
     groups: { tabs: 'タブ', message: 'メッセージ欄', agent: 'エージェント', panel: 'パネル' },
     rows: {
@@ -792,6 +795,11 @@ export const ja: Dict = {
       forkWhen: 'フィードでテキストを選択しているとき',
       terminal: 'ターミナルで続ける',
       terminalWhen: 'IDE のアクション。割り当てるまでキーはありません',
+      previousPrompt: '自分の前のメッセージ',
+      nextPrompt: '自分の次のメッセージ',
+      firstPrompt: '自分の最初のメッセージ',
+      firstPromptWhen: '読み込み済みの範囲で',
+      toBottom: '会話の末尾へ',
     },
   },
 
@@ -940,19 +948,19 @@ export const ja: Dict = {
   },
 
   models: {
-    default: { label: '標準（おすすめ）', sub: 'このセッションが始まったときのモデルを使います。' },
-    opus: { sub: 'Opus 5 · 日常から複雑な作業まで一番の選択' },
+    default: { label: '標準（おすすめ）', sub: 'Claude Code の標準モデルを使います。' },
+    opus: { sub: '日常から複雑な作業まで一番の選択' },
     opus1m: {
       label: 'Opus（100万コンテキスト）',
-      sub: 'Opus 5、100万コンテキスト · 大きなコードベースでの長いセッション向け',
+      sub: '大きなコードベースでの長いセッション向け',
     },
-    fable: { sub: 'Fable 5.1 · いちばん難しく長い作業に' },
-    sonnet: { sub: 'Sonnet 5 · 定型作業を効率よく' },
+    fable: { sub: 'いちばん難しく長い作業に' },
+    sonnet: { sub: '定型作業を効率よく' },
     sonnet1m: {
       label: 'Sonnet（100万コンテキスト）',
-      sub: 'Sonnet 5、100万コンテキスト · 大きなコードベースでの長いセッション向け',
+      sub: '大きなコードベースでの長いセッション向け',
     },
-    haiku: { sub: 'Haiku 4.5 · 短い返答なら最速' },
+    haiku: { sub: '短い返答なら最速' },
     opusplan: { label: 'Opus 計画モード', sub: '計画モードは Opus、それ以外は Sonnet' },
     unavailable: '利用できません',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1167,6 +1175,10 @@ export const ja: Dict = {
       cancel: '続けない',
     },
     jumpToLatest: '最新へ移動',
+    timeline: '会話のタイムライン',
+    timelineEarlier: '以前のメッセージ',
+    timelineLater: '以降のメッセージ',
+    timelineLoading: '読み込み中…',
     copyBlock: 'このブロックをコピー',
     copyReply: '返信全体をコピー',
     moreActions: 'その他',
@@ -1756,6 +1768,7 @@ export const ja: Dict = {
     decision: {
       planWaiting: '計画が待っています',
       questionOf: (n, total) => `質問 ${n}／${total}`,
+      tabClosed: { title: 'タブは閉じられています', message: '返信は送信されませんでした。' },
       nothingWaiting: 'ここで待っているものはもうありません。',
       openConversation: '会話を開く',
       nextQuestion: '次の質問',

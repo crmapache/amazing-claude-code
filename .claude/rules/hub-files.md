@@ -37,6 +37,11 @@ paths:
 сама. Кусок, которого тут нет, - ищи его имя grep'ом по `.claude/rules/`: заметки называют код, о
 котором говорят.
 
+**Несколько работающих вкладок** (`App`, `Desk`, `LiveFeed`, `forgetFeed`, `settledViews` в `Feed.tsx`,
+`tickDurations` в `feed/build.ts`, `sessionClosed` в `protocol.ts` и `ClaudeSessionHub.closeSession`,
+`SessionFanOutTest`, видимость `panelVisibility` в `ClaudePanel` и `App`, пауза в `Feed` и `base.css`) -
+parallel-tabs. Снимки проекта при совпавших началах и концах ходов - changed-files.
+
 **`webview/src/App.tsx`** (и `mobile/App.tsx`, где заметка говорит «в обоих `App`»):
 - `reuseMessage`, `intoField` - message-reuse
 - `queueEdits`, `takeBackQueued`, `case 'queuedTaken'`, `before` в `intoTheQueue` - queue-edit
@@ -58,6 +63,7 @@ paths:
 - `openRewind`, `confirmRewind`, `rewindOutcome`, `rewindInFork`, `rewinding`, `case 'rewindPreview'`/`'rewound'`, `uuid` в `submit` - rewind
 - `startingModel`, `setCustomModels`, `stuckPick`, `onBorn` - models; `pickFastMode`, `fastShown`/`fastOffered`, `FAST_MODE` в меню - models (быстрый режим)
 - `jumping` (общий `Jump`), `resetSearch`, эффект над `sessions` - search; `findPin`, `pinsSent`, `case 'pins'` - pins
+- `timeline`, `setTimeline`, `case 'timeline'`, `feedNavigation`, `dropJump`, `loadingEarlier` - timeline
 - `watchedRuns`, `scenariosView`, `scenariosShown`, `runRecords`, `case 'scenarioLog'` - scenarios
 - `runLocal`, `designAsked` - accounts
 - `settingSources`, `settingSourcesFacts`, `openSettingSources` - setting-sources
@@ -97,13 +103,14 @@ paths:
 - `models` у `usage`, `ModelUsageWindow`, `hiddenIndicators`, `setHiddenIndicators`, факт `indicators` - indicators
 - `sessionMenu`, `sessionInfo` (запрос и ответ) - session-info; `command`/`account`/`onDefault` у ответа `sessionInfo` - terminal-handoff
 - `terminal`, `terminalRefused`, `toTerminal`, `showTerminal`, `fromTerminal`, `TerminalHoldState`, `TerminalRefusal`, `'terminal'` в `PanelKeyCommand` - terminal-handoff
-- `toolUseResult` у `AgentUserEvent`, `text` у `askAnswer` - permissions; `origin` у `AgentUserEvent` - history
+- `toolUseResult` у `AgentUserEvent`, `text` и `tokens` у `askAnswer` - permissions; `origin` у `AgentUserEvent` - history
 - `settingSources` в `init`, `setSettingSources`, `askSettingSources`, `accountOutranked`, `api_error_status` - setting-sources
 - `sideQuestion`, `sideQuestionCancel`, `sideAnswer`, `sideProgress` - btw
 - `panelKey`, `panelKeys`, `openKeymap`, `PanelKeyCommand`, `PanelKeyName`, `PanelKeyStroke` - panel-keys
 - `theme`, `setTheme`, `setTextSize`, размеры и шрифт в `typography`, `setFontFamily`, `fontFamilies` - appearance
 - `claudeConfig`, `askClaudeConfig`, `setClaudeConfig`, `ClaudeConfigSetting` - claude-config
 - `activeTab`, `drafts`, `restoreTabs`, `saveDraft`, `tabShown`, `setRestoreTabs` - restore-tabs; `pins`, `savePins` - pins
+- `timeline`, `setTimeline`, `promptsAbove` и `tail` у `replayFinished` - timeline
 - `ClosedTab`, `closedTabs`, `tabReopened`, `reopenTab`, `panelTabClosed`, `TabPlace` (одно описание, `tabs.ts` его переэкспортирует), `held` у `queue` - reopen-tabs
 - `takeQueued`, `queuedTaken`, `before` у `queuePrompt` - queue-edit
 - `PromptSuggestionEvent` (`prompt_suggestion`) - prompt-suggestions
@@ -119,6 +126,7 @@ paths:
 
 **`webview/src/feed/build.ts`** (редьюсер ленты):
 - `case 'sessionInfo'` (строка `/status`) - session-info; её `command`/`account`/`onDefault` - terminal-handoff
+- `countedAbove`, `lessAbove`, `promptsBefore`, `replayBoundary` - timeline
 - `case 'terminal'`, `case 'terminalRefused'` - terminal-handoff
 - `TodoWrite`/`TaskCreate`/`TaskUpdate`, `tasksCarried`, `pendingTasks` - task-list
 - `stintElapsed`, `stintOver`, `workGoesOn`, `pendingAgents`, подпись под ответом в `case 'result'` - turn-lifecycle
@@ -151,12 +159,13 @@ paths:
   `MetaItem.stats` («Stopped by you» не переводится) - i18n; `movedAccount` - accounts
 - `CompactItem.startedAt`, `stintStartedAt`, `pausedMs` - turn-lifecycle; `TodoItem.replayed` - history
 - `AskItem.historic`/`answered`/`reopened`, `PlanItem.historic` - permissions
-- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins`, `savedPins`, `pinsKnown` - pins
+- `PanelState.tasks`, `pendingTasks`, `tasksCarried` - task-list; `pins`, `savedPins`, `pinsKnown` - pins;
+  `promptsAbove` - timeline
 - `earlierPages`, `oldestEventUuid`, `reachedStart` - history; `ownSwapDue`, `stuckPick` - models
 - `ChangesItem`, `FileChange`, `PanelState.turnChanges` - changed-files
 
-**`webview/src/components/Feed.tsx`**: `carryOn`/`onCancelCarryOn` (строка плана) - accounts; `holdPressed` - paste; `case 'changes'`, `closedChanges`, `projectRoot` - changed-files; `pinsHeight` - pins; поправка прокрутки на
-`earlierPages` - history; `paint`, `PAINT_INTERVAL_MS`, `goToRow`, фокус находки - search;
+**`webview/src/components/Feed.tsx`**: `carryOn`/`onCancelCarryOn` (строка плана) - accounts; `holdPressed` - paste; `case 'changes'`, `closedChanges`, `projectRoot` - changed-files; `pinsHeight` - pins; `parked`, `shiftTo`, `letGo`,
+`bringPrompt`, `FeedNavigation` - timeline; поправка прокрутки на `earlierPages` - history; `paint`, `PAINT_INTERVAL_MS`, `goToRow`, фокус находки - search;
 `onCopy` - clipboard и markdown (формулы уносятся исходником).
 
 **`webview/src/components/Composer.tsx`**: `keyQueues` - queue-edit; чип `editor` и шаг `editorName` в
@@ -168,9 +177,9 @@ paths:
 
 **`webview/src/components/feed.module.css`**: `.userActions`, `.moreOpen` - message-reuse; `.taskLog` - subagents;
 `.toolHead` и его распорка `::before` - tool-cards; `.pins`, `.pinOn`, `.textWithMenu`, `.textPinned` - pins;
-`.chipPasteCopy` - paste; `.rowLit` - search; `.changes`, `.change*` - changed-files.
+`.chipPasteCopy` - paste; `.rowLit` - search; `.changes`, `.change*` - changed-files; `.withTimeline` - timeline.
 
-**Слои (z-index)**: лестница записана в `holiday.module.css`. Полка пинов 19, кнопка «вниз» 20, вуаль 21,
+**Слои (z-index)**: лестница записана в `holiday.module.css`. Таймлайн 18, полка пинов 19, кнопка «вниз» 20, вуаль 21,
 капсула поиска 22 - pins и search; чипы MODEL/EFFORT/MODE 41, окно поиска 44/45 - search; подтверждение
 46/47 - accounts.
 
@@ -219,9 +228,9 @@ panel-keys; `answerClosedTabs` (зеркало полосы и закрытые 
   подписка `VFS_CHANGES` (записи самой IDE) - changed-files
 - `replayFork`, `forkOpenings` (ожидание в `deliverPrompt`), `unbornFork`, `bringBackFork`, форк в `restoreTabs` - fork-tabs
 
-**`ClaudeSession.kt`** (подгружает turn-lifecycle): `mute`, `heard` - reopen-tabs; `rename`, `nameAfterPerson`, `namedAs`, `ownTitle` - tab-names; `setEffort`, `effort` - models; `awaitingPermission` -
+**`ClaudeSession.kt`** (подгружает turn-lifecycle): `mute`, `heard` - reopen-tabs; `rename`, `nameAfterPerson`, `namedAs`, `ownTitle`, `requestTitle` - tab-names; `setEffort`, `effort` - models; `awaitingPermission` -
 permissions; окружение в `start` - task-list; `rememberConversation` - аргументы запуска в CLAUDE.md;
-`isBusy` - idle-sleep; `heldElsewhere`, `ownPids` (заслонка в `start`) - terminal-handoff; `forkOrigin` - accounts и fork-tabs; `suggestionsWanted` - prompt-suggestions; `context` в `userMessage` (заметка редактора отдельным блоком) -
+`isBusy`, `reconnectMcp` - idle-sleep; `heldElsewhere`, `ownPids` (заслонка в `start`) - terminal-handoff; `forkOrigin` - accounts и fork-tabs; `suggestionsWanted` - prompt-suggestions; `context` в `userMessage` (заметка редактора отдельным блоком) -
 editor-context; `rewind`, `previewRewind`, `cut`, `uuid` в `userMessage` - rewind; `forkLaunch`, `origin`, «родился ли» в `start` - fork-tabs.
 
 **`ClaudeSessions.kt`** (подгружает accounts и idle-sleep): `goesOn` у `close` (процесс закрытой вкладки молчит) - reopen-tabs; `rename`, `ownTitle` - tab-names; `branchFrom` - fork-tabs; `adoptModel` - history;
@@ -230,7 +239,7 @@ editor-context; `rewind`, `previewRewind`, `cut`, `uuid` в `userMessage` - rewi
 
 **`ProjectCatalog.kt`**: `deleteConversation`, `renameConversation`, `historyMessage` (с `canDelete`) - history; `sendCalmColors` - calm-colors; `runShellCommand` - editor-sync; `sendCustomModels` -
 models; `pasteCollapse` в `sendInit` - paste; `authenticateMcp`, `sayProject` - remote-access;
-`installedPlugins`, `refreshCommandHints` - slash-hints; список `files` - open-in-editor; страницы нерождённого
+`refreshMcp`, `settleMcp` - idle-sleep; `installedPlugins`, `refreshCommandHints` - slash-hints; список `files` - open-in-editor; страницы нерождённого
 форка в `sendHistoryPage` - fork-tabs; `sendIndicators` и
 `hiddenIndicators` в `sendInit` - indicators.
 
@@ -245,7 +254,7 @@ models; `openFile` - open-in-editor; фидбэк и лог незнакомог
 `usageStatsPreview`, `usageChanged` - usage-stats; `PanelKeys.install`, `pressPanelKey`, `sendPanelKeys`,
 `watchKeymap`, `openKeymap` - panel-keys.
 
-**`ClaudeCli.kt`**: всё написанное человеком - в stdin (аргументы запуска в CLAUDE.md, prompt-improver);
+**`ClaudeCli.kt`**: всё написанное человеком - в stdin (аргументы запуска в CLAUDE.md, prompt-improver; `commit/CommitMessageGenerator` - commit-message);
 `run`/`onStarted` и отмена - search; `--tools ""` у разовых запусков - task-list; `noSignIn` (запуск без
 чьего-либо входа) - accounts.
 

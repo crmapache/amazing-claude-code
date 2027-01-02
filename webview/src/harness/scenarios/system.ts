@@ -21,6 +21,40 @@ import {
 } from '../events'
 import type { Scenario, ScenarioStep } from '../types'
 
+/** An answer of several screens in a narrow panel - long enough to be scrolled away from its message. */
+const LONG_ANSWER = Array.from(
+  { length: 8 },
+  (_, index) =>
+    `Part ${index + 1}. The totals move under the table, the discount keeps its own line, and the tax is counted from what is left - rounded once, at the very end, so that the lines still add up to the figure below them.`,
+).join('\n\n')
+
+/** What the messages of a long conversation say in turn: a word, a sentence, a paragraph, files alone, a few lines. */
+const LONG_MESSAGES = [
+  'Carry on',
+  'Why is the discount counted before the tax?',
+  'The totals jump when a line is removed. Find out where the height comes from, and do not touch the summary while you are at it - somebody else is in there today',
+  '@src/checkout/totals.ts @src/checkout/summary.tsx',
+  'First the table.\n\nThen the footer, and only then the empty state.',
+]
+
+/** [count] exchanges as they lie on disk, with a long answer every seventh time. */
+const longConversation = (count: number): ScenarioStep[] =>
+  Array.from({ length: count }, (_, index) => [
+    agent({
+      type: 'user',
+      uuid: `long-${index + 1}`,
+      message: { content: [{ type: 'text', text: LONG_MESSAGES[index % LONG_MESSAGES.length]! }] },
+      timestamp: new Date(Date.UTC(2026, 7, 17, 9, index)).toISOString(),
+    }),
+    agent({
+      type: 'assistant',
+      uuid: `long-${index + 1}-answer`,
+      message: {
+        content: [{ type: 'text', text: index % 7 === 3 ? LONG_ANSWER : `Done - that was number ${index + 1} of them.` }],
+      },
+    }),
+  ]).flat()
+
 /**
  * A refusal as a gateway actually writes one, taken from a report: its own sentence, its own shape, and
  * the API's own body quoted inside it. The CLI puts `API Error: <code>` in front and passes the rest
@@ -1040,6 +1074,26 @@ export const scenariosSystem: Scenario[] = [
     ]),
   ]),
 
+  /**
+   * A conversation long enough for the timeline to have more prompts than room (see ConversationTimeline):
+   * forty of them loaded and six more above, which is exactly how many the harness has to give when the earlier
+   * pages are asked for (see answerHistoryPage in player.ts) - so the numbers have to hold all the way up.
+   */
+  scenario('long-conversation', 'A long conversation with its timeline', 'system', [
+    checkpoint('Forty messages of forty-six are loaded', [
+      // Off by default, and this scenario is about it.
+      shell({ type: 'timeline', on: true }),
+      ...replayed(longConversation(40)),
+      shell({ type: 'replayFinished', sessionId: SESSION, cursor: 'long-1', promptsAbove: 6 }),
+    ]),
+    checkpoint('One more message, and its answer is being printed', [
+      user('And one more thing: put the totals under the table'),
+      wait(600),
+      ...textReply(LONG_ANSWER),
+      turnResult(9000),
+    ]),
+  ]),
+
   scenario('rich-markdown', 'An answer with markdown', 'system', [
     checkpoint('The user asks for a useDebounce hook example', [
       user('Show me an example of a useDebounce hook'),
@@ -1073,6 +1127,13 @@ export const scenariosSystem: Scenario[] = [
           '**One caveat.** *The timer lives in the effect*, so a component that unmounts mid-wait ***never***',
           'sets the value. Search for it in _any_ of *.ts and *.tsx; the ceiling is MAX_LIST_DEPTH, and',
           '2 * 3 * 4 stays arithmetic.',
+          '',
+          // Links to files: only the words are on screen, in a link's colour, and the hover names the file.
+          // The last one leads to no file and stays as it was written.
+          'Where it is written down:',
+          '- [Why the timer lives in the effect](docs/guides/how_the_debounce_hook_works.md#why-the-effect)',
+          '- **[`useDebounce.ts`](webview/src/hooks/useDebounce.ts:12)**, and the call in [the search field](webview/src/components/Search.tsx#L40-L52)',
+          '- [a section of this answer](#one-caveat)',
         ].join('\n'),
       ),
       turnResult(2400),

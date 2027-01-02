@@ -173,6 +173,9 @@ export const es: Dict = {
     ownFontSub: 'Solo el panel - el editor y la terminal quedan como están',
     ownFontChosen: (font) => `${font}, solo en el panel`,
     fontsNote: 'Fuentes monoespaciadas de esta computadora. El panel se compone como una terminal, así el código y las tablas conservan sus columnas.',
+    conversation: 'CONVERSACIÓN',
+    timeline: 'Mostrar la línea de tiempo de la conversación',
+    timelineHint: 'Un punto por cada mensaje tuyo, a la izquierda del panel',
   },
 
   restoreTabs: {
@@ -757,7 +760,7 @@ export const es: Dict = {
   keys: {
     note: 'Las teclas funcionan mientras el foco está en el panel. Las de pestañas son las que cambian y cierran pestañas del editor en el mapa de teclas de tu IDE.',
     notSet: 'Sin asignar',
-    keymapNote: 'Las teclas de pestañas, la cola y abrir el panel son acciones del IDE - reasígnalas en Settings | Keymap.',
+    keymapNote: 'Las teclas de pestañas, la cola, tus mensajes y abrir el panel son acciones del IDE - reasígnalas en Settings | Keymap.',
     openKeymap: 'Cambiar en Keymap',
     groups: { tabs: 'Pestañas', message: 'Campo del mensaje', agent: 'Agente', panel: 'Panel' },
     rows: {
@@ -794,6 +797,11 @@ export const es: Dict = {
       forkWhen: 'con texto seleccionado en el feed',
       terminal: 'Continuar en la terminal',
       terminalWhen: 'una acción del IDE, sin tecla hasta que le asignes una',
+      previousPrompt: 'Tu mensaje anterior',
+      nextPrompt: 'Tu mensaje siguiente',
+      firstPrompt: 'Tu primer mensaje',
+      firstPromptWhen: 'entre los ya cargados',
+      toBottom: 'Final de la conversación',
     },
   },
 
@@ -944,19 +952,19 @@ export const es: Dict = {
   },
 
   models: {
-    default: { label: 'Por defecto (recomendado)', sub: 'Usa el modelo con el que arranca esta sesión.' },
-    opus: { sub: 'Opus 5 · El mejor para el día a día y las tareas complejas' },
+    default: { label: 'Por defecto (recomendado)', sub: 'Usa el modelo predeterminado de Claude Code.' },
+    opus: { sub: 'El mejor para el día a día y las tareas complejas' },
     opus1m: {
       label: 'Opus (contexto de 1M)',
-      sub: 'Opus 5 con contexto de 1M · Para sesiones largas sobre bases de código grandes',
+      sub: 'Para sesiones largas sobre bases de código grandes',
     },
-    fable: { sub: 'Fable 5.1 · Para las tareas más duras y más largas' },
-    sonnet: { sub: 'Sonnet 5 · Eficiente para tareas rutinarias' },
+    fable: { sub: 'Para las tareas más duras y más largas' },
+    sonnet: { sub: 'Eficiente para tareas rutinarias' },
     sonnet1m: {
       label: 'Sonnet (contexto de 1M)',
-      sub: 'Sonnet 5 con contexto de 1M · Para sesiones largas sobre bases de código grandes',
+      sub: 'Para sesiones largas sobre bases de código grandes',
     },
-    haiku: { sub: 'Haiku 4.5 · El más rápido para respuestas cortas' },
+    haiku: { sub: 'El más rápido para respuestas cortas' },
     opusplan: { label: 'Opus en modo plan', sub: 'Opus en modo plan, Sonnet en el resto' },
     unavailable: 'no disponible',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1172,6 +1180,10 @@ export const es: Dict = {
       cancel: 'No seguir',
     },
     jumpToLatest: 'Ir a lo más reciente',
+    timeline: 'Línea de tiempo de la conversación',
+    timelineEarlier: 'Mensajes anteriores',
+    timelineLater: 'Mensajes siguientes',
+    timelineLoading: 'Cargando…',
     copyBlock: 'Copiar este bloque',
     copyReply: 'Copiar toda la respuesta',
     moreActions: 'Más',
@@ -1748,6 +1760,7 @@ export const es: Dict = {
     decision: {
       planWaiting: 'Hay un plan esperando',
       questionOf: (n, total) => `Pregunta ${n} de ${total}`,
+      tabClosed: { title: 'La pestaña está cerrada', message: 'No se envió tu respuesta.' },
       nothingWaiting: 'Aquí ya no queda nada esperándote.',
       openConversation: 'Abrir la conversación',
       nextQuestion: 'Siguiente pregunta',

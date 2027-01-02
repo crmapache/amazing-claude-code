@@ -1,4 +1,17 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { send, subscribe } from './bridge'
 import { copyToClipboard, installClipboardBridge, pasteFromKeys, resolveClipboard } from './clipboard'
@@ -37,7 +50,7 @@ import { pasteCollapseSummary } from './pasteCollapse'
 import { Confirm } from './components/Confirm'
 import type { RevertChanges } from './components/items/ChangesRow'
 import { RewindDialog } from './components/RewindDialog'
-import { Feed } from './components/Feed'
+import { Feed, type FeedNavigation } from './components/Feed'
 import type { FeedMemory, FeedPlace } from './feed/place'
 import { Feedback, FeedbackLog } from './components/Feedback'
 import { Header, type PanelTab, type Session, type SessionState } from './components/Header'
@@ -114,7 +127,8 @@ import composer from './components/composer.module.css'
 import s from './components/shell.module.css'
 import { askReply, EMPTY_ASK_DRAFT, type AskDraft } from './feed/askDraft'
 import { bashCommand, shellText, type ShellRun } from './feed/bash'
-import { contextOf, initialPanelState, reducePanel, type PanelState } from './feed/build'
+import { contextOf, initialPanelState, promptsBefore, reducePanel, replayBoundary, type PanelAction, type PanelState } from './feed/build'
+import { initialPanels, reducePanels, type Panels, type PanelsAction, type TimedAction } from './feed/panels'
 import { deferFollowUpForCompact } from './feed/compact'
 import { editDeclines } from './feed/suggestion'
 import { FAST_MARK, FAST_MODE, fastAsked, fastModeShown, fastModeSub, modelHasFastMode, type FastModeShown } from './feed/fastMode'
@@ -545,8 +559,57 @@ const NO_VOICE: VoiceSettings = {
   },
 }
 
+// Only the visible conversation reads the printing line. Keep the reducer above the desk so that a
+// background chunk can be applied in order without running the whole interface or its effects.
+const Printing = createContext(initialPanelState)
+
+type LiveFeedProps = Omit<ComponentProps<typeof Feed>, 'streamingText' | 'streamingId' | 'streamingThinking' | 'onCancelCarryOn'>
+
+const LiveFeed = memo(function LiveFeed({ session, ...props }: LiveFeedProps & { session: string }) {
+  const { streamingText, streamingId, streamingThinking } = useContext(Printing)
+  return (
+    <Feed
+      {...props}
+      streamingText={streamingText}
+      streamingId={streamingId}
+      streamingThinking={streamingThinking}
+      onCancelCarryOn={() => send({ type: 'cancelCarryOn', sessionId: session })}
+    />
+  )
+})
+
 export const App = () => {
-  const [panels, dispatchPanel] = useReducer(panelsReducer, { [MAIN_SESSION]: initialPanelState })
+  const [active, setActive] = useState(MAIN_SESSION)
+  const [{ live, desk }, dispatchPanel] = useReducer(reducePanels, MAIN_SESSION, initialPanels)
+  const [showing, setShowing] = useState(true)
+
+  // When the IDE hides the tool window, follow ordinary updates only. Everything still reaches the
+  // reducer, including results and requests for attention. Showing it again catches up in one render.
+  const printing = (showing ? live : desk)[active] ?? initialPanelState
+  return (
+    <Printing.Provider value={printing}>
+      <Desk
+        panels={desk}
+        dispatchPanel={dispatchPanel}
+        active={active}
+        setActive={setActive}
+        showing={showing}
+        setShowing={setShowing}
+      />
+    </Printing.Provider>
+  )
+}
+
+interface DeskProps {
+  panels: Panels
+  dispatchPanel: Dispatch<PanelsAction>
+  active: string
+  setActive: Dispatch<SetStateAction<string>>
+  showing: boolean
+  setShowing: (showing: boolean) => void
+}
+
+const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, showing, setShowing }: DeskProps) {
   const [sessions, setSessions] = useState<Session[]>([
     { id: MAIN_SESSION, title: defaultTitle(MAIN_SESSION), state: 'idle', groupId: MAIN_SESSION, depth: 0, titleSource: 'default' },
   ])
@@ -560,7 +623,6 @@ export const App = () => {
    */
   const sessionsRef = useRef(sessions)
   sessionsRef.current = sessions
-  const [active, setActive] = useState(MAIN_SESSION)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   /**
    * A queued message taken out into this tab's field to be edited, by tab - and where it goes back to:
@@ -788,6 +850,8 @@ export const App = () => {
    * says otherwise: it is what the browser does by itself, and the harness has no IDE to say it.
    */
   const [spellcheck, setSpellcheckState] = useState(true)
+  /** Whether the feed has its timeline (see ConversationTimeline.tsx). Off until the IDE says otherwise. */
+  const [timeline, setTimelineState] = useState(false)
   /**
    * What the editor beside the panel shows right now - the file in front of the person and the lines
    * selected in it. Null with no text editor open, and always in the harness until a scenario says otherwise.
@@ -1304,6 +1368,8 @@ export const App = () => {
   const [knownCommands, setKnownCommands] = useState<string[]>([])
 
   const feedRef = useRef<HTMLElement | null>(null)
+  /** The keys that walk the conversation, answered by the feed on screen - see pressPanelKey. */
+  const feedNavigation = useRef<FeedNavigation | null>(null)
   const [selection, clearSelection] = useSelection(feedRef)
   const cards = useCardState()
 
@@ -1540,6 +1606,8 @@ export const App = () => {
   const usage = usageOf(usageBook, activeAccount)
   /** And its models: the catalogue belongs to the account, exactly as the figures do. */
   const models = modelBook[activeAccount] ?? null
+  // New chats already use the selected account while a busy tab finishes its move.
+  const startingModels = modelBook[accounts?.current ?? ''] ?? null
   const sessionQueue = panel.queue
   const running = panel.status === 'running'
   /**
@@ -2086,7 +2154,19 @@ export const App = () => {
    * instead of being applied - a couple of thousand entries applied one at a time is a couple of
    * thousand renders.
    */
-  const restoring = useRef<Record<string, Array<{ action: Parameters<typeof reducePanel>[1]; at?: number }>>>({})
+  const restoring = useRef<Record<string, TimedAction[]>>({})
+
+  // Both the pin cache (the actual rows) and a restore in progress can outlive the reducer's copy.
+  // Drop them on either close path, whether the close was made here or in another window.
+  const forgetFeed = useCallback((session: string) => {
+    delete pinsSent.current[session]
+    delete soundMemory.current[session]
+    delete restoring.current[session]
+    delete held.current[session]
+    delete seen.current[session]
+    feedPlaces.current.delete(session)
+    dispatchPanel({ session, closed: true })
+  }, [dispatchPanel])
 
   /**
    * Messages this screen sent and has already drawn. Their echo comes back from the shell (it is what
@@ -2347,7 +2427,7 @@ export const App = () => {
          * reducer: while a feed is being restored from the shell's journal (see restoreStarted) the
          * entries are collected instead, to be applied in one go at the end.
          */
-        const feed = (event: { session: string; action: Parameters<typeof reducePanel>[1] }): void => {
+        const feed = (event: { session: string; action: PanelAction }): void => {
           const buffered = restoring.current[event.session]
           if (buffered) {
             buffered.push({ action: event.action, at })
@@ -2412,6 +2492,7 @@ export const App = () => {
               setRestoreTabsState(message.preferences.restoreTabs !== false)
               setShareEditorState(message.preferences.shareEditor !== false)
               setSpellcheckState(message.preferences.spellcheck !== false)
+              setTimelineState(message.preferences.timeline === true)
             }
             if (message.improve) setImproveInstructions(message.improve)
             feed({
@@ -2526,6 +2607,12 @@ export const App = () => {
             setCustomModelsState(message.models)
             break
 
+          // A list sent during attach can be older than a conversation already on screen. Only an
+          // explicit close can discard another window's feed.
+          case 'sessionClosed':
+            forgetFeed(message.tabId)
+            break
+
           /**
            * The list of tabs as the shell keeps it - and it is the shell that owns it now. What is kept
            * here is only what the shell has no opinion about: which tab this particular screen has open,
@@ -2620,6 +2707,11 @@ export const App = () => {
             setSpellcheckState(message.on)
             break
 
+          // Whether the feed has its timeline - flipped here or in another window.
+          case 'timeline':
+            setTimelineState(message.on)
+            break
+
           // The usage statistics' question, answered here or in any other IDE on the machine.
           case 'usageStats':
             setUsageStatsState({ consent: message.consent, lastSent: message.lastSent })
@@ -2644,6 +2736,7 @@ export const App = () => {
           case 'restoreStarted':
             restoring.current[message.sessionId] = []
             if (message.from === 0) {
+              delete pinsSent.current[message.sessionId]
               dispatchPanel({ session: message.sessionId, reset: true })
               delete held.current[message.sessionId]
             }
@@ -2695,6 +2788,7 @@ export const App = () => {
             break
 
           case 'sessionReset':
+            delete pinsSent.current[message.sessionId]
             dispatchPanel({ session: message.sessionId, reset: true })
             delete held.current[message.sessionId]
             // The tab holds a different conversation now, and a question of the old one is not in it.
@@ -2753,14 +2847,15 @@ export const App = () => {
               ownPrompts.current.delete(message.id)
               break
             }
-            // A message this window did not send: one fired out of the queue, or written from a phone or a
-            // second panel. It begins a turn all the same, so the chips of the agents that finished in the
-            // last one are cleared exactly as they are for a message typed here (see submit).
+            // A message this window did not draw: one fired out of the queue, written from a phone or a
+            // second panel, or the answer to a question (see sendAnswers). One that begins a turn clears the
+            // chips of the agents that finished in the last one, exactly as a message typed here does (see
+            // submit); one said into a running turn leaves them, and the stream on screen, alone.
             //
             // Not while a feed is being restored: the journal hands over the very same messages as
             // history, and every one of them would hide the agents of the turn it began - a panel merely
             // reloaded would come back with an empty strip of chips.
-            if (!restoring.current[message.sessionId]) {
+            if (!restoring.current[message.sessionId] && !message.steering) {
               clearFinishedAgents(message.sessionId)
               if (message.sessionId === activeRef.current) setActiveStream('main')
             }
@@ -2969,9 +3064,8 @@ export const App = () => {
 
           /**
            * A tab is opened with the end of a past conversation, and the cursor is the seam: the rest of it
-           * is asked for by pressing the mark above the feed (see loadEarlier). Null rather than nothing
-           * when the cursor is absent - that is the answer "the beginning is on screen", which is not the
-           * same as saying nothing about the boundary at all (see withEarlier in build.ts).
+           * is asked for by pressing the mark above the feed (see loadEarlier). An absent cursor is an answer
+           * too - "the beginning is on screen" - except after the terminal's tail (see replayBoundary).
            */
           case 'replayFinished': {
             // A jump into a conversation being opened waits for this: pages above the replay are asked
@@ -2984,7 +3078,7 @@ export const App = () => {
 
             feed({
               session: message.sessionId,
-              action: { kind: 'replayFinished', cursor: message.cursor ?? null },
+              action: { kind: 'replayFinished', cursor: replayBoundary(message), promptsAbove: message.promptsAbove },
             })
             break
           }
@@ -3385,6 +3479,10 @@ export const App = () => {
 
           case 'addedCommands':
             setAddedCommands((current) => (sameHints(current, message.hints) ? current : message.hints))
+            break
+
+          case 'panelVisibility':
+            setShowing(message.showing)
             break
 
           case 'dockAnchor':
@@ -3985,6 +4083,12 @@ export const App = () => {
     setSpellcheckState(on)
   }, [])
 
+  /** Whether the feed has its timeline - applied here at once, and every window is told. */
+  const setTimeline = useCallback((on: boolean) => {
+    send({ type: 'setTimeline', on })
+    setTimelineState(on)
+  }, [])
+
   /**
    * The spell check, for every text field of the panel at once: the attribute on the document's root is
    * inherited by each field that does not say otherwise, and the ones that do say "false" are the fields for
@@ -4209,12 +4313,12 @@ export const App = () => {
    * Unless there is no turn left to stand on it - a conversation abandoned on a question and opened
    * again from the history (see revivedAsk in build.ts). Then the very same answer travels as an
    * ordinary message, which is what the shell does with it when nobody is waiting (see answerAsk in
-   * SessionPermissions), and the feed has to be told that a turn is beginning rather than being written
-   * into: marked as steering, the panel showed neither the spinner nor the counter over an agent that
-   * was, by then, genuinely working.
+   * SessionPermissions).
    *
-   * Into the feed the answer still goes as the person's own line: otherwise the conversation would keep a
-   * question with not a trace of an answer to it.
+   * Into the feed the answer goes as the person's own line - otherwise the conversation would keep a
+   * question with not a trace of an answer to it - but it is not drawn here: the IDE echoes it to every
+   * screen, this one included (see promptEcho). Only the IDE knows whether this answer was taken, rather
+   * than one given on a phone a moment earlier, and whether it went into the turn or began one.
    */
   const sendAnswers = useCallback(
     (itemId: string, answers: { question: string; answer: string }[]) => {
@@ -4227,8 +4331,7 @@ export const App = () => {
       // The pairs, and the same as text for when nobody is left to wait for them - one shape for the desk
       // and the phone (see askReply).
       const reply = askReply(answers)
-      const answered = reply.answered
-      if (answered.length === 0) return
+      if (reply.answered.length === 0) return
 
       send({
         type: 'askAnswer',
@@ -4236,25 +4339,10 @@ export const App = () => {
         id: itemId,
         answers: reply.answers,
         text: reply.text,
-      })
-      dispatchPanel({
-        session: active,
-        action: {
-          kind: 'prompt',
-          // The same text into the feed but in pieces: the question as a token separate from its answer.
-          // Only that way does the card know which lines the person wrote and which the panel filled in,
-          // and dims precisely the repeated question (see UserToken.echo) - from the text alone that is
-          // indistinguishable.
-          tokens: answered.flatMap<UserToken>((entry, index) => [
-            { kind: 'text', value: index === 0 ? entry.question : `\n\n${entry.question}`, echo: true },
-            { kind: 'text', value: `\n${entry.answer}` },
-          ]),
-          quotes: [],
-          steering: running,
-        },
+        tokens: reply.tokens,
       })
     },
-    [cards, active, forgetAskDraft, running],
+    [cards, active, forgetAskDraft],
   )
 
   const decidePermission = useCallback(
@@ -4602,7 +4690,7 @@ export const App = () => {
        * sound alerts. Leaving any of it means mixing it into the replay of someone else's conversation
        * about to arrive on top.
        */
-      dispatchPanel({ session: target, closed: true })
+      forgetFeed(target)
       // The tab holds this conversation from now on - said here rather than waited for from the process,
       // which is what makes a second press on the same row find it (see tabHolding).
       dispatchPanel({ session: target, action: { kind: 'resumed', conversationId: entry.id } })
@@ -4610,7 +4698,6 @@ export const App = () => {
       forgetShellCommands(target)
       forgetSide(target)
       setShellRuns((current) => ({ ...current, [target]: [] }))
-      delete soundMemory.current[target]
 
       send({
         type: 'resumeSession',
@@ -4622,7 +4709,7 @@ export const App = () => {
         wasScenarioHead,
       })
     },
-    [],
+    [forgetFeed],
   )
 
   /**
@@ -4694,7 +4781,7 @@ export const App = () => {
    * and this is how the rest of it arrives, a page at a time. The same hook serves the phone: what a
    * press is worth and when it is over is one behaviour, not two (see useEarlierPages).
    */
-  const { loadEarlier } = useEarlierPages(panel, active, (before) =>
+  const { loadEarlier, loading: loadingEarlier } = useEarlierPages(panel, active, (before) =>
     send({ type: 'historyPage', sessionId: active, before }),
   )
 
@@ -4880,6 +4967,16 @@ export const App = () => {
     },
     [capsule, showHit],
   )
+
+  /** The person has gone elsewhere on the timeline: a jump still fetching its pages must not take them back later. */
+  const dropJump = useCallback(() => {
+    const pending = jumping.current
+    if (!pending) return
+    jumping.current = null
+    setCapsule((current) =>
+      current && current.session === pending.session && current.note === 'loading' ? { ...current, note: 'none' } : current,
+    )
+  }, [])
 
   /**
    * The search over and done with: the window shut, the capsule gone, both fields emptied and the answers
@@ -5707,8 +5804,7 @@ export const App = () => {
       setImproveError(null)
       setVoiceError('')
       // The first keystroke after a turn, Tab putting the guess in included, ends that turn's guess at the
-      // next message - also one still on its way. Asked first: said on every keystroke, it would rebuild every
-      // tab's state each time (see editDeclines).
+      // next message - also one still on its way. Only the first press needs an action (see editDeclines).
       const panel = panels[active]
       if (panel && editDeclines(panel)) {
         dispatchPanel({ session: active, action: { kind: 'suggestionDismissed' } })
@@ -5944,7 +6040,7 @@ export const App = () => {
     pressPanelKeyRef.current = () => {}
     return (
       <LocaleProvider locale={locale}>
-        <div className={s.panel} data-anchor={dockAnchor}>
+        <div className={s.panel} data-anchor={dockAnchor} data-acc-hidden={!showing || undefined}>
           <LoginGate
             auth={auth}
             waiting={loginWaiting}
@@ -6134,7 +6230,9 @@ export const App = () => {
 
     if (screen === 'mcp') {
       setMcpMessage(null)
-      if (!mcpLoading && Date.now() - mcpFetchedAt > LIST_STALE_MS) loadMcp(mcpServers !== null)
+      // A server left connecting is asked about however fresh the list is: whoever was waiting for it may be gone.
+      const connecting = mcpServers?.some((server) => server.status === 'pending')
+      if (!mcpLoading && (connecting || Date.now() - mcpFetchedAt > LIST_STALE_MS)) loadMcp(mcpServers !== null)
     }
 
     if (screen === 'plugins') {
@@ -6197,7 +6295,7 @@ export const App = () => {
     // an answer here rather than a blank: it IS what is set, and it is what most of these rows say.
     newChat: {
       model: prefs.newTabModel
-        ? newTabModelOptions(t, models, customModels, prefs.model).find(
+        ? newTabModelOptions(t, startingModels, customModels, prefs.model).find(
             (option) => option.id === prefs.newTabModel,
           )?.label ?? prefs.newTabModel
         : t.newChat.lastUsed,
@@ -6470,7 +6568,7 @@ export const App = () => {
     // with is told afresh (see `drafts`).
     delete draftsSent.current[id]
     send({ type: 'closeSession', sessionId: id })
-    delete soundMemory.current[id]
+    forgetFeed(id)
     // Both the collected output and what is still running: without the second, a later answer from
     // the shell would start the record up again - for a conversation that no longer exists.
     forgetShellCommands(id)
@@ -6493,9 +6591,6 @@ export const App = () => {
     forgetImproveSource(id)
     // And what was being answered to a question of that conversation - see askDrafts.
     forgetAskDrafts(id)
-    // Where a feed nobody can open again was left standing.
-    feedPlaces.current.delete(id)
-    dispatchPanel({ session: id, closed: true })
     const next = sessions.filter((session) => session.id !== id)
     setSessions(next)
     // The neighbour in the strip, and one of this panel's own tabs just as readily as a chat: the
@@ -6584,6 +6679,20 @@ export const App = () => {
 
       case 'queue':
         setQueueToken((current) => current + 1)
+        return
+
+      // Nothing on a tab with no conversation in it, or over an agent's log: there is no feed to answer.
+      case 'previousPrompt':
+      case 'nextPrompt':
+        feedNavigation.current?.step(command === 'nextPrompt' ? 1 : -1)
+        return
+
+      case 'firstPrompt':
+        feedNavigation.current?.first()
+        return
+
+      case 'toBottom':
+        feedNavigation.current?.bottom()
         return
 
       // The tab on screen, when it holds a conversation that exists - the tab's menu offers it on the same terms.
@@ -6783,6 +6892,7 @@ export const App = () => {
       className={s.panel}
       ref={setPanelNode}
       data-anchor={dockAnchor}
+      data-acc-hidden={!showing || undefined}
       data-layout={composerLayout}
       /* One attribute for the whole holiday layer, in the manner of data-layout beside it: what it
          switches on is the Send button's ice, which is that button's own fill rather than a node
@@ -7132,12 +7242,11 @@ export const App = () => {
             /* The tab's own feed is the one whose messages can be read back out of its transcript - a
                picture the feed no longer holds is previewed from there (see useSaidImages). */
             <SaidImagesContext.Provider value={active}>
-            <Feed
+            <LiveFeed
               key={active}
+              session={active}
+              paused={!showing}
               items={panel.items}
-              streamingText={panel.streamingText}
-              streamingId={panel.streamingId}
-              streamingThinking={panel.streamingThinking}
               streaming={running}
               streamStatus={streamStatus(t, panel, cards)}
               statusStalled={panel.retry !== undefined}
@@ -7164,8 +7273,12 @@ export const App = () => {
               savedPins={panel.savedPins}
               onFindPin={findPin}
               onPin={togglePinned}
+              timeline={timeline}
+              navigation={feedNavigation}
+              loadingEarlier={loadingEarlier}
+              onNavigate={dropJump}
+              promptsBefore={promptsBefore(panel)}
               carryOn={panel.carryOn}
-              onCancelCarryOn={() => send({ type: 'cancelCarryOn', sessionId: active })}
             />
             </SaidImagesContext.Provider>
           ) : (
@@ -7561,11 +7674,10 @@ export const App = () => {
 
         {sideMenu.open && sideMenu.screen === 'newChatModel' ? (
           <ChoiceList
-            // The whole catalogue, hand-added models and all - the same list the MODEL chip offers, so
-            // that what can be worked in can also be started in. What the first entry currently amounts
+            // The starting account's models and the custom ones. What the first entry currently amounts
             // to is said under it: a pin of "as last chosen" that will not name the model is a promise
             // about something unnamed.
-            options={newTabModelOptions(t, models, customModels, prefs.model)}
+            options={newTabModelOptions(t, startingModels, customModels, prefs.model)}
             selected={prefs.newTabModel || LAST_USED}
             onPick={setDefaultModel}
           />
@@ -7628,6 +7740,8 @@ export const App = () => {
               openScreen('font')
             }}
             onTheme={setTheme}
+            timeline={timeline}
+            onTimeline={setTimeline}
           />
         ) : null}
 
@@ -7792,71 +7906,9 @@ export const App = () => {
     </OpenFileContext.Provider>
     </LocaleProvider>
   )
-}
+})
 
 // --- Session state ----------------------------------------------------------
-
-type PanelsState = Record<string, PanelState>
-
-/**
- * An ordinary change to a conversation - or its closing: a closed tab leaves the state entirely rather
- * than lying about with a feed of its own.
- */
-type PanelsAction =
-  | { session: string; action: Parameters<typeof reducePanel>[1]; at?: number }
-  | { session: string; closed: true }
-  /**
-   * The conversation behind the tab is gone (a past one opened in its place) - the feed starts over
-   * rather than having a second conversation appended to the first.
-   */
-  | { session: string; reset: true }
-  /**
-   * A whole restored feed at once - everything between restoreStarted and restoreFinished.
-   *
-   * Applied as one change on purpose: a couple of thousand entries dispatched one at a time is a couple
-   * of thousand renders, and this path is already the heaviest one the panel has (a long conversation
-   * replayed from disk goes through it too).
-   *
-   * `at` travels with every entry because the times are the times things genuinely happened. Without
-   * them a turn that has been running for a minute would come back as having just started.
-   */
-  | { session: string; batch: Array<{ action: Parameters<typeof reducePanel>[1]; at?: number }> }
-
-const panelsReducer = (state: PanelsState, event: PanelsAction): PanelsState => {
-  /**
-   * While a closed tab stayed in the state, one went on paying for it: everything that walks the
-   * conversations (the sound alerts, say) saw it on every update - that is, on every piece of an answer
-   * being typed in any other tab - and worked through the feed of a conversation that no longer exists all
-   * over again.
-   */
-  if ('closed' in event) {
-    if (!(event.session in state)) return state
-
-    const next = { ...state }
-    delete next[event.session]
-    return next
-  }
-
-  // The project itself survives a reset: it describes the folder rather than the conversation, it
-  // arrives once at the start, and losing it would leave the paths in the cards full until a process names
-  // its folder again.
-  if ('reset' in event) {
-    return { ...state, [event.session]: { ...initialPanelState, project: state[event.session]?.project } }
-  }
-
-  if ('batch' in event) {
-    const applied = event.batch.reduce(
-      (panel, entry) => reducePanel(panel, entry.action, entry.at),
-      state[event.session] ?? initialPanelState,
-    )
-    return { ...state, [event.session]: applied }
-  }
-
-  return {
-    ...state,
-    [event.session]: reducePanel(state[event.session] ?? initialPanelState, event.action, event.at),
-  }
-}
 
 /**
  * Whether the agent is still at work in this conversation - what the tab's dot calls "running", and what

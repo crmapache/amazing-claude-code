@@ -176,6 +176,9 @@ export const de: Dict = {
     ownFontSub: 'Nur das Panel - Editor und Terminal bleiben, wie sie sind',
     ownFontChosen: (font) => `${font}, nur im Panel`,
     fontsNote: 'Nichtproportionale Schriften auf diesem Computer. Der Verlauf ist wie ein Terminal gesetzt, damit Code und Tabellen ihre Spalten behalten.',
+    conversation: 'GESPRÄCH',
+    timeline: 'Zeitleiste des Gesprächs anzeigen',
+    timelineHint: 'Ein Punkt für jede eigene Nachricht, links neben dem Verlauf',
   },
 
   restoreTabs: {
@@ -760,7 +763,7 @@ export const de: Dict = {
   keys: {
     note: 'Die Tasten wirken, solange der Fokus im Panel liegt. Die Tab-Tasten sind die, mit denen du in deiner IDE-Tastenbelegung Editor-Tabs wechselst und schließt.',
     notSet: 'Nicht belegt',
-    keymapNote: 'Die Tab-Tasten, Einreihen und das Öffnen des Panels sind IDE-Aktionen - neu belegen kannst du sie unter Settings | Keymap.',
+    keymapNote: 'Die Tasten für Tabs, Einreihen, deine Nachrichten und das Öffnen des Panels sind IDE-Aktionen - neu belegen kannst du sie unter Settings | Keymap.',
     openKeymap: 'In Keymap ändern',
     groups: { tabs: 'Tabs', message: 'Nachrichtenfeld', agent: 'Agent', panel: 'Panel' },
     rows: {
@@ -797,6 +800,11 @@ export const de: Dict = {
       forkWhen: 'mit markiertem Text im Verlauf',
       terminal: 'Im Terminal fortsetzen',
       terminalWhen: 'eine IDE-Aktion, ohne Taste, bis du eine zuweist',
+      previousPrompt: 'Deine vorige Nachricht',
+      nextPrompt: 'Deine nächste Nachricht',
+      firstPrompt: 'Deine erste Nachricht',
+      firstPromptWhen: 'unter den geladenen',
+      toBottom: 'Ende des Gesprächs',
     },
   },
 
@@ -947,19 +955,19 @@ export const de: Dict = {
   },
 
   models: {
-    default: { label: 'Standard (empfohlen)', sub: 'Nimm das Modell, mit dem diese Sitzung startet.' },
-    opus: { sub: 'Opus 5 · Am besten für den Alltag und komplexe Aufgaben' },
+    default: { label: 'Standard (empfohlen)', sub: 'Nimm das Standardmodell von Claude Code.' },
+    opus: { sub: 'Am besten für den Alltag und komplexe Aufgaben' },
     opus1m: {
       label: 'Opus (1M Kontext)',
-      sub: 'Opus 5 mit 1M Kontext · Für lange Sitzungen in großen Codebasen',
+      sub: 'Für lange Sitzungen in großen Codebasen',
     },
-    fable: { sub: 'Fable 5.1 · Für die schwersten und längsten Aufgaben' },
-    sonnet: { sub: 'Sonnet 5 · Sparsam bei Routineaufgaben' },
+    fable: { sub: 'Für die schwersten und längsten Aufgaben' },
+    sonnet: { sub: 'Sparsam bei Routineaufgaben' },
     sonnet1m: {
       label: 'Sonnet (1M Kontext)',
-      sub: 'Sonnet 5 mit 1M Kontext · Für lange Sitzungen in großen Codebasen',
+      sub: 'Für lange Sitzungen in großen Codebasen',
     },
-    haiku: { sub: 'Haiku 4.5 · Am schnellsten bei kurzen Antworten' },
+    haiku: { sub: 'Am schnellsten bei kurzen Antworten' },
     opusplan: { label: 'Opus im Plan-Modus', sub: 'Opus im Plan-Modus, sonst Sonnet' },
     unavailable: 'nicht verfügbar',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1175,6 +1183,10 @@ export const de: Dict = {
       cancel: 'Nicht fortsetzen',
     },
     jumpToLatest: 'Zur neuesten Nachricht',
+    timeline: 'Zeitleiste des Gesprächs',
+    timelineEarlier: 'Frühere Nachrichten',
+    timelineLater: 'Spätere Nachrichten',
+    timelineLoading: 'Wird geladen…',
     copyBlock: 'Diesen Block kopieren',
     copyReply: 'Die ganze Antwort kopieren',
     moreActions: 'Mehr',
@@ -1752,6 +1764,7 @@ export const de: Dict = {
     decision: {
       planWaiting: 'Ein Plan wartet',
       questionOf: (n, total) => `Frage ${n} von ${total}`,
+      tabClosed: { title: 'Der Tab ist geschlossen', message: 'Deine Antwort wurde nicht gesendet.' },
       nothingWaiting: 'Hier wartet nichts mehr auf dich.',
       openConversation: 'Gespräch öffnen',
       nextQuestion: 'Nächste Frage',

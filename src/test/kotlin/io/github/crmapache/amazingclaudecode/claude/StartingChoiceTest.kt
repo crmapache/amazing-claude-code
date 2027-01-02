@@ -158,6 +158,24 @@ class StartingChoiceTest : BasePlatformTestCase() {
     }
 
     /**
+     * A conversation opened from the history on Vertex asks for the name its answers are signed with, and the
+     * catalogue there spells the same build with an `@`. It carries on at its own model, not at the default.
+     */
+    fun testAVertexConversationKeepsItsModelFromTheHistory() {
+        working("vertex", model = "default")
+        accounts.noteModels("vertex", setOf("default", "claude-opus-5-6", "claude-opus-4-1@20250805"))
+
+        assertEquals("claude-opus-4-1-20250805", StartingChoice.clamp("vertex", "claude-opus-4-1-20250805"))
+        assertEquals("default", StartingChoice.clamp("vertex", "claude-opus-4-5-20251101"))
+
+        // And when that build is served only because somebody added it by hand.
+        accounts.noteModels("vertex", setOf("default", "claude-opus-5-6"))
+        assertEquals("default", StartingChoice.clamp("vertex", "claude-opus-4-1-20250805"))
+        ClaudePreferences.customModels = listOf("claude-opus-4-1@20250805")
+        assertEquals("claude-opus-4-1-20250805", StartingChoice.clamp("vertex", "claude-opus-4-1-20250805"))
+    }
+
+    /**
      * A tab opened with a choice of its own - a phone's new chat - is drawn by that choice before its first
      * message, and what it is drawn by is what it is born with (see ClaudeSessions.planned). Reported from
      * Windows: a model added by hand, chosen for a new chat on a phone, appeared nowhere until the first

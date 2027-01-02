@@ -1,11 +1,11 @@
-import { modeShortLabel } from '../catalog'
+import { modelLabel, modeShortLabel, resolvePanelModel } from '../catalog'
 import { en } from '../i18n/en'
 import { limitWindowName } from './usage'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent, AgentRateLimitEvent } from '../protocol'
-import { contextOf, contextUsage, initialPanelState, reducePanel, spokenAnswer, type PanelState } from './build'
+import { contextOf, contextUsage, initialPanelState, reducePanel, spokenAnswer, stintElapsed, type PanelState } from './build'
 import type {
   AskItem,
   CheckpointItem,
@@ -542,6 +542,25 @@ const modelSwitches = (state: PanelState) => state.items.filter((item) => item.k
 const stuckPicks = (state: PanelState) => state.items.filter((item) => item.kind === 'modelStuck')
 
 describe('the model swapped by the CLI itself', () => {
+  it.each([
+    ['proxy-2.1-prod/claude-opus-4-6[1m]', 'Opus 4.6 1M'],
+    ['teams/claude-opus-4-6-thinking[1m]', 'Opus 1M'],
+  ])('keeps the window when %s signs with the model ID alone', (route, caption) => {
+    const models = [{ value: 'opus', label: 'Opus', description: '', resolved: route }]
+    for (const model of [route, 'opus']) {
+      const born = reducePanel(initialPanelState, { kind: 'modelApplied', model, resolved: route, born: true })
+      const state = play([initEvent(route), signedTextEvent('claude-opus-4-6', 'ok')], born)
+      expect(modelSwitches(state)).toHaveLength(0)
+      expect(modelLabel(resolvePanelModel(state, models, model))).toBe(caption)
+      if (model === route) expect(contextOf(state).limit).toBe(1_000_000)
+    }
+  })
+
+  it('notices a Vertex generation change even with a snapshot date', () => {
+    const vertex = play([initEvent('claude-opus-4-5@20251101'), signedTextEvent('claude-opus-4-1@20250805', 'ok')])
+    expect(modelSwitches(vertex)).toHaveLength(1)
+  })
+
   const reason = "Fable 5's safeguards flagged this message. Switched to Opus 4.8."
 
   it("names the swap in the feed, with the reason in the CLI's own words", () => {
@@ -3437,6 +3456,8 @@ describe('the live counter of the current turn (turnStartedAt)', () => {
     // new one rather than the very same one, otherwise useReducer decides there is nothing to render and
     // the counter beside "Claude is thinking" does not move.
     expect(ticked).not.toBe(running)
+    expect(ticked.items).toBe(running.items)
+    expect(ticked.background).toBe(running.background)
     expect(ticked.turnStartedAt).toBe(1_700_000_000_000)
   })
 
@@ -3488,6 +3509,18 @@ describe('pausing the counter on a decision by the person (pausedMs)', () => {
     state = reducePanel(state, { kind: 'attentionEnded' }, 1_700_000_015_000)
 
     expect(state.pausedMs).toBe(5_000)
+  })
+
+  /** A card left over an idle tab and answered from another screen: the turn it starts did not wait for it. */
+  it('does not charge a turn started from another screen with the wait before it', () => {
+    let state = reducePanel(initialPanelState, { kind: 'attentionStarted' }, 1_700_000_000_000)
+    state = reducePanel(state, { kind: 'status', status: 'running' }, 1_700_000_300_000)
+    // While the card is still up the counter stands, as on any wait - but from the turn's start, not before it.
+    expect(stintElapsed(state, 1_700_000_301_000)).toBe(0)
+
+    state = reducePanel(state, { kind: 'attentionEnded' }, 1_700_000_301_000)
+    expect(state.pausedMs).toBe(1_000)
+    expect(stintElapsed(state, 1_700_000_361_000)).toBe(60_000)
   })
 
   it('treats an attentionEnded without an active pause as a no-op', () => {
@@ -3702,6 +3735,100 @@ describe('the end of a past conversation replay', () => {
       const state = finish(replay([askEvent('ask-1'), saidEvent('Never mind, do the other thing')]))
 
       expect(askOf(state)?.historic).toBe(true)
+    })
+
+    /** A file the turn wrote: it leaves a list of changes for the end of the replay to put into the feed. */
+    const wroteFile = (id: string): AgentEvent[] => [
+      toolUseEvent(id, 'Write', { file_path: '/repo/src/a.ts', content: 'export {}\n' }),
+      toolResultEvent(id, 'File created successfully at: /repo/src/a.ts'),
+    ]
+
+    const changesOf = (state: PanelState) => state.items.filter((item) => item.kind === 'changes')
+
+    /** That list lands under the question, and it is the panel's own row rather than the talk moving on. */
+    it('comes back live after a turn that changed a file, and the list of changes stays one', () => {
+      const state = finish(replay([saidEvent('Do it'), ...wroteFile('w-1'), askEvent('ask-1')]))
+
+      expect(askOf(state)?.historic).toBe(false)
+      expect(changesOf(state)).toHaveLength(1)
+
+      // The answer travels as the next message, and finds the turn's list already closed.
+      const answered = reducePanel(
+        state,
+        { kind: 'prompt', tokens: [{ kind: 'text', value: 'The first' }], quotes: [] },
+        1_700_000_070_000,
+      )
+      expect(changesOf(answered)).toHaveLength(1)
+    })
+
+    it('stays a record after a turn that changed a file, once answered or left behind by the talk', () => {
+      const answered = finish(
+        replay([...wroteFile('w-1'), askEvent('ask-1'), answeredEvent('ask-1', { 'Which option shall I make?': 'The first' })]),
+      )
+      const movedOn = finish(replay([...wroteFile('w-1'), askEvent('ask-1'), saidEvent('Never mind, do the other thing')]))
+
+      expect(changesOf(answered)).toHaveLength(1)
+      expect(askOf(answered)?.historic).toBe(true)
+      expect(changesOf(movedOn)).toHaveLength(1)
+      expect(askOf(movedOn)?.historic).toBe(true)
+    })
+
+    /** With the list of changes laid after it, the call having come back is all that keeps this one a record. */
+    it('stays a record after a turn that changed a file when it was closed with the cross', () => {
+      const state = finish(
+        replay([...wroteFile('w-1'), askEvent('ask-1'), toolResultEvent('ask-1', 'The user chose not to answer')]),
+      )
+
+      expect(askOf(state)?.answered).toBe(true)
+      expect(askOf(state)?.historic).toBe(true)
+    })
+
+    const typed = (state: PanelState, steering = false) =>
+      reducePanel(
+        state,
+        { kind: 'prompt', tokens: [{ kind: 'text', value: 'Do the other thing' }], quotes: [], steering },
+        1_700_000_070_000,
+      )
+
+    /** The IDE holds no record of a revived question, so the message itself is what closes it. */
+    it('is a record again once a message is written instead of answering the card', () => {
+      const revived = finish(replay([...wroteFile('w-1'), askEvent('ask-1')]))
+
+      expect(askOf(typed(revived))?.historic).toBe(true)
+      // Into a turn another screen has started, it is the same message.
+      expect(askOf(typed({ ...revived, status: 'running', turnStartedAt: 1_700_000_065_000 }, true))?.historic).toBe(true)
+    })
+
+    it('is a record again when the talk went on in a terminal, and stays live when nothing was said there', () => {
+      const revived = finish(replay([...wroteFile('w-1'), askEvent('ask-1')]))
+      const wentOn = reducePanel(
+        revived,
+        { kind: 'agent', event: saidEvent('Do the other thing'), replay: true },
+        1_700_000_070_000,
+      )
+
+      expect(askOf(finish(revived))?.historic).toBe(false)
+      expect(askOf(finish(wentOn))?.historic).toBe(true)
+    })
+
+    /** The process that asked may still be alive in a terminal: its answer comes back as the call's result alone. */
+    it('is a record again when its call comes back after all', () => {
+      const revived = finish(replay([askEvent('ask-1')]))
+      const answered = reducePanel(
+        revived,
+        { kind: 'agent', event: answeredEvent('ask-1', { 'Which option shall I make?': 'The first' }), replay: true },
+        1_700_000_070_000,
+      )
+
+      expect(askOf(finish(answered))?.historic).toBe(true)
+    })
+
+    /** That one has a request the IDE holds, and the IDE closes it on every screen (see answeredInChat). */
+    it('leaves the question of a live turn alone when a message is written over it', () => {
+      const state = typed(play([askEvent('ask-1')]), true)
+
+      expect(askOf(state)).toBeDefined()
+      expect(askOf(state)?.historic).toBeFalsy()
     })
 
     it('stays a record when it was a subagent asking - its agent ended with the turn', () => {

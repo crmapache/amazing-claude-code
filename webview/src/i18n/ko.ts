@@ -173,6 +173,9 @@ export const ko: Dict = {
     ownFontSub: '패널에만 적용 - 편집기와 터미널은 그대로',
     ownFontChosen: (font) => `${font}, 패널에만`,
     fontsNote: '이 컴퓨터의 고정폭 글꼴입니다. 패널은 터미널처럼 표시되므로 코드와 표의 열이 맞춰집니다.',
+    conversation: '대화',
+    timeline: '대화 타임라인 표시',
+    timelineHint: '내 메시지마다 점 하나가 대화 왼쪽에 표시됩니다',
   },
 
   restoreTabs: {
@@ -753,7 +756,7 @@ export const ko: Dict = {
   keys: {
     note: '키는 포커스가 패널에 있는 동안 작동해요. 탭 키는 IDE 키맵에서 에디터 탭을 바꾸고 닫는 키와 같아요.',
     notSet: '지정 안 됨',
-    keymapNote: '탭 키, 대기열, 패널 열기는 IDE 동작이에요. Settings | Keymap 에서 바꿀 수 있어요.',
+    keymapNote: '탭 키, 대기열, 내 메시지 이동, 패널 열기는 IDE 동작이에요. Settings | Keymap 에서 바꿀 수 있어요.',
     openKeymap: 'Keymap 에서 바꾸기',
     groups: { tabs: '탭', message: '메시지 입력란', agent: '에이전트', panel: '패널' },
     rows: {
@@ -790,6 +793,11 @@ export const ko: Dict = {
       forkWhen: '피드에서 텍스트를 선택했을 때',
       terminal: '터미널에서 이어가기',
       terminalWhen: 'IDE 액션이에요. 직접 지정하기 전까지 키가 없어요',
+      previousPrompt: '내 이전 메시지',
+      nextPrompt: '내 다음 메시지',
+      firstPrompt: '내 첫 메시지',
+      firstPromptWhen: '불러온 메시지 중에서',
+      toBottom: '대화 맨 아래로',
     },
   },
 
@@ -938,19 +946,19 @@ export const ko: Dict = {
   },
 
   models: {
-    default: { label: '기본 (권장)', sub: '이 세션이 시작할 때의 모델을 씁니다.' },
-    opus: { sub: 'Opus 5 · 일상 작업부터 복잡한 작업까지 최선' },
+    default: { label: '기본 (권장)', sub: 'Claude Code의 기본 모델을 써요.' },
+    opus: { sub: '일상 작업부터 복잡한 작업까지 최선' },
     opus1m: {
       label: 'Opus (100만 컨텍스트)',
-      sub: 'Opus 5, 100만 컨텍스트 · 큰 코드베이스에서의 긴 세션에 적합',
+      sub: '큰 코드베이스에서의 긴 세션에 적합',
     },
-    fable: { sub: 'Fable 5.1 · 가장 어렵고 오래 걸리는 작업' },
-    sonnet: { sub: 'Sonnet 5 · 반복 작업에 효율적' },
+    fable: { sub: '가장 어렵고 오래 걸리는 작업' },
+    sonnet: { sub: '반복 작업에 효율적' },
     sonnet1m: {
       label: 'Sonnet (100만 컨텍스트)',
-      sub: 'Sonnet 5, 100만 컨텍스트 · 큰 코드베이스에서의 긴 세션에 적합',
+      sub: '큰 코드베이스에서의 긴 세션에 적합',
     },
-    haiku: { sub: 'Haiku 4.5 · 짧은 답이라면 가장 빠름' },
+    haiku: { sub: '짧은 답이라면 가장 빠름' },
     opusplan: { label: 'Opus 계획 모드', sub: '계획 모드는 Opus, 나머지는 Sonnet' },
     unavailable: '사용할 수 없음',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1165,6 +1173,10 @@ export const ko: Dict = {
       cancel: '이어 가지 않기',
     },
     jumpToLatest: '최신으로 이동',
+    timeline: '대화 타임라인',
+    timelineEarlier: '이전 메시지',
+    timelineLater: '이후 메시지',
+    timelineLoading: '불러오는 중…',
     copyBlock: '이 블록 복사',
     copyReply: '답변 전체 복사',
     moreActions: '더 보기',
@@ -1739,6 +1751,7 @@ export const ko: Dict = {
     decision: {
       planWaiting: '계획이 기다리고 있어요',
       questionOf: (n, total) => `질문 ${n}/${total}`,
+      tabClosed: { title: '탭이 닫혔어요', message: '답변을 보내지 못했어요.' },
       nothingWaiting: '여기서 기다리는 건 이제 없어요.',
       openConversation: '대화 열기',
       nextQuestion: '다음 질문',

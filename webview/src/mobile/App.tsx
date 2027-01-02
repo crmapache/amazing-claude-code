@@ -18,14 +18,16 @@ import { applyFact, customModelsOf, emptyFacts, factsFor, isFact, liveRunsOf, ty
 import { shelfHome, type RepositoryChoice, type ShelfChoice } from './scenarios'
 import { CALM_VIVID_FULL } from '../calmColors'
 import { useCalmColors } from '../hooks/useCalmColors'
-import { LocaleProvider, activeLocale } from '../i18n'
+import { LocaleProvider, activeLocale, useT } from '../i18n'
 import { RemoteClock } from './clock'
 import {
   applyMessage,
+  askedFeed,
   emptyFeed,
   feedTicks,
   restoreOverdue,
   RESTORE_PATIENCE_MS,
+  resumeSeq,
   settleRestore,
   tickFeed,
   type MobileFeed,
@@ -98,6 +100,7 @@ import { forgetRunPlace } from '../components/scenarios/useRunPlace'
 import { ScenarioStep } from './screens/ScenarioStep'
 import { Scenarios } from './screens/Scenarios'
 import { RunSheet } from './screens/RunSheet'
+import { Sheet as BottomSheet } from './screens/Sheet'
 import { TabsSheet } from './screens/TabsSheet'
 import { Tasks } from './screens/Tasks'
 import { Thread } from './screens/Thread'
@@ -224,6 +227,7 @@ export const App = () => {
 
   /** Whether the side menu is out, and which sheet is folded up over the screen. */
   const [drawer, setDrawer] = useState(false)
+  const [refusals, setRefusals] = useState<{ key: number; answers: string[] }>({ key: 0, answers: [] })
   const [sheet, setSheet] = useState<Sheet>('')
 
   /** Which message the actions sheet is about - it outlives no conversation but its own. */
@@ -652,9 +656,11 @@ export const App = () => {
     })()
   }, [])
 
+  // What every later ask continues from - see resumeSeq.
+  const resumeFrom = resumeSeq(feed)
   useEffect(() => {
-    seen.current = feed.seq
-  }, [feed.seq])
+    seen.current = resumeFrom
+  }, [resumeFrom])
 
   /**
    * Move the running counters once a second - the panel has had this from the start (see the interval in
@@ -812,6 +818,12 @@ export const App = () => {
       if (message.conversation) {
         setRefills((all) => ({ ...all, [key]: { text: clipboardMessage(current.item), nonce: Date.now() } }))
       }
+      return
+    }
+
+    // The sender may already be back on the project list, with no conversation selected.
+    if (message.type === 'answerTabClosed') {
+      setRefusals(({ key, answers }) => ({ key, answers: [...answers, message.text] }))
       return
     }
 
@@ -1089,7 +1101,11 @@ export const App = () => {
   /** Watch a conversation from the beginning and show it. */
   const enter = useCallback((agentId: string, projectKey: string, sessionId: string, decide: boolean) => {
     watching.current = { agentId, projectKey, sessionId }
-    setFeed(emptyFeed())
+    // Asked again on a resync before the effect over resumeFrom has run, the conversation left behind's
+    // number would go with this one's name.
+    seen.current = 0
+    // Waiting for the restore asked for below - see MobileFeed.awaitingRestore.
+    setFeed(askedFeed())
     // A different conversation numbers its cards from the beginning again, so what was answered in the
     // one just left would otherwise be counted as answered here too (see CardState.reset).
     cards.reset()
@@ -1227,7 +1243,7 @@ export const App = () => {
     // message for nothing.
     if (!current || !returned) return
 
-    links.current[current.agentId]?.watch(current.projectKey, current.sessionId, feed.seq)
+    links.current[current.agentId]?.watch(current.projectKey, current.sessionId, resumeFrom)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [states])
 
@@ -2283,6 +2299,10 @@ export const App = () => {
           offer={scanned.current}
           onPaired={(agent: PairedAgent) => {
             scanned.current = null
+            // A line already up to this IDE stands on the pairing just replaced, and would go on knocking
+            // with it: it goes, and the effect above dials a new one.
+            links.current[agent.agentId]?.close()
+            delete links.current[agent.agentId]
             setAgents((current) => [...current.filter((one) => one.agentId !== agent.agentId), agent])
             setScreen({ at: 'sessions' })
           }}
@@ -2880,13 +2900,14 @@ export const App = () => {
                   decision,
                 })
               }
-              onAsk={(id, answers, text) =>
+              onAsk={(id, answers, text, tokens) =>
                 command(screen.agentId, screen.projectKey, {
                   type: 'askAnswer',
                   sessionId: screen.sessionId,
                   id,
                   answers,
                   text,
+                  tokens,
                 })
               }
               // Closed here at once rather than when the IDE says so, as at the desk: the card is gone from
@@ -3191,6 +3212,7 @@ export const App = () => {
           models={inventories[onThread.agentId]?.models ?? null}
           customModels={customModelsOf(facts, inventories[onThread.agentId]?.customModels, onThread.agentId, onThread.projectKey)}
           model={feed.state.model ?? ''}
+          choice={feed.state.switchedFrom || feed.state.stuckPick ? undefined : feed.state.ownModel}
           effort={feed.state.effort ?? ''}
           mode={feed.state.permissionMode ?? ''}
           fast={fastModeShown(feed.state.fastMode, feed.state.fastReport)}
@@ -3302,7 +3324,32 @@ export const App = () => {
       )}
 
       {searchWindow}
+      {refusals.answers.length > 0 && (
+        <AnswerTabClosed
+          key={refusals.key}
+          answers={refusals.answers}
+          onClose={() => setRefusals((current) => {
+            // A swipe closes after the slide. Give later arrivals a fresh sheet without the old transform.
+            if (current.key !== refusals.key) return current
+            return { key: current.key + 1, answers: current.answers.slice(refusals.answers.length) }
+          })}
+        />
+      )}
     </LocaleProvider>
+  )
+}
+
+const AnswerTabClosed = ({ answers, onClose }: { answers: string[]; onClose: () => void }) => {
+  const { title, message } = useT().mobile.decision.tabClosed
+  return (
+    <BottomSheet title={title} scrimClassName={m.answerScrim} onClose={onClose}>
+      <div role="alert" aria-label={title}>
+        <p className={m.noteBad}>{message}</p>
+        {answers.map((text, index) => (
+          <p className={m.refusedAnswer} key={index}>{text}</p>
+        ))}
+      </div>
+    </BottomSheet>
   )
 }
 

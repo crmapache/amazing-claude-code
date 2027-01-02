@@ -62,6 +62,17 @@ internal data class SessionSnapshot(
      * that never gets anywhere.
      */
     val changedAt: Long = 0,
+    /**
+     * The journal number of the entry that put this conversation into [STATUS_RUNNING] - zero while it is
+     * not running, or when the moment came from no journal entry.
+     *
+     * What a phone handed only the end of a long turn needs to learn that the turn is still under way and
+     * since when (see ClaudeSessionHub.attach): the entry that opened it can lie before the end it is handed,
+     * or be gone from the journal altogether. A number rather than a moment, because a moment does not tell
+     * the opening from the `running` repeated by a message written into the turn (see deliverPrompt), and
+     * two entries can share a millisecond. Kept by that repeat, like [changedAt].
+     */
+    val runningSeq: Long = 0,
     /** Permission cards this conversation is stopped on, by request id. */
     val pendingPermissions: Set<String> = emptySet(),
     /** Plans awaiting a decision, by the id of the card in the feed. */
@@ -199,8 +210,10 @@ internal object SessionSnapshots {
     /**
      * The snapshot after this message. Returns the same instance when nothing in it is affected -
      * which is the usual case, because most of what travels is feed content.
+     *
+     * [seq] is the message's number in the journal, zero when it has none (see [SessionSnapshot.runningSeq]).
      */
-    fun apply(snapshot: SessionSnapshot, json: String, at: Long = 0): SessionSnapshot {
+    fun apply(snapshot: SessionSnapshot, json: String, at: Long = 0, seq: Long = 0): SessionSnapshot {
         if (!touches(json)) return snapshot
 
         val payload = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return snapshot
@@ -215,6 +228,11 @@ internal object SessionSnapshots {
                     // and a running turn re-stamped by every repeat would count from the wrong second
                     // (see SessionSnapshot.changedAt).
                     changedAt = if (state == snapshot.status) snapshot.changedAt else at,
+                    runningSeq = when {
+                        state != SessionSnapshot.STATUS_RUNNING -> 0
+                        state == snapshot.status -> snapshot.runningSeq
+                        else -> seq
+                    },
                     // A turn that was running and is not any more is a turn that ended - whether the agent
                     // finished it or the person stopped it, both leave work behind them. A process that
                     // died mid-turn does not come through here (see "processExited" below), so a crash
@@ -223,6 +241,17 @@ internal object SessionSnapshots {
                         (snapshot.status == SessionSnapshot.STATUS_RUNNING &&
                             state == SessionSnapshot.STATUS_IDLE),
                 )
+            }
+
+            // A new request is new work, whatever the one before it left running: its background agents
+            // kept the work open, and a count carried over from it charged this request with its minutes -
+            // the panel starts a new count here (see the `prompt` case in feed/build.ts). A message written
+            // into a running turn is not a request of its own. Only the moment moves: with nothing running
+            // and no agents left, withWork drops it, and the `running` that follows sets it.
+            "promptEcho" -> if (at > 0 && payload["steering"]?.jsonPrimitive?.booleanOrNull != true) {
+                snapshot.copy(workSince = at)
+            } else {
+                snapshot
             }
 
             "sessionTitle" -> text("title").takeIf { it.isNotBlank() }
@@ -265,6 +294,7 @@ internal object SessionSnapshots {
                 crashed = true,
                 status = SessionSnapshot.STATUS_IDLE,
                 changedAt = at,
+                runningSeq = 0,
                 pendingAgents = emptySet(),
                 pendingCommands = emptySet(),
             )
@@ -370,6 +400,7 @@ internal object SessionSnapshots {
 
     private val STATE_MARKERS = listOf(
         "\"type\":\"status\"",
+        "\"type\":\"promptEcho\"",
         "\"type\":\"sessionTitle\"",
         "\"type\":\"mode\"",
         "\"type\":\"model\"",

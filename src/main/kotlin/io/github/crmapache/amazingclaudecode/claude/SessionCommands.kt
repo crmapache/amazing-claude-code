@@ -10,6 +10,7 @@ import io.github.crmapache.amazingclaudecode.remote.RemoteCommands
 import io.github.crmapache.amazingclaudecode.usage.UsageFeatures
 import io.github.crmapache.amazingclaudecode.voice.VoiceGrant
 import io.github.crmapache.amazingclaudecode.remote.RemoteLimits
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
@@ -87,6 +88,14 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
         // And a phone's press counts once more as a phone's - how many people really use remote access is the
         // question, and a feature count cannot answer it: it does not say where the press came from.
         if (!local && UsageFeatures.isPhoneAction(type)) hub.stats.notePhoneAction()
+
+        fun answerTabClosed(text: String) {
+            if (local) return
+            hub.emitTo(clientId, buildJsonObject {
+                put("type", "answerTabClosed")
+                put("text", text)
+            }.toString(), asker)
+        }
 
         when (type) {
             /**
@@ -301,6 +310,7 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 decision = field("decision"),
                 message = field("message"),
                 local = local,
+                onTabClosed = ::answerTabClosed,
             )
 
             "askAnswer" -> hub.permissions.answerAsk(
@@ -308,9 +318,12 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 itemId = field("id"),
                 answers = payload["answers"]?.jsonObject ?: JsonObject(emptyMap()),
                 fallbackText = field("text"),
+                // Not [echo]: `id` here is the question's, and a name is the hub's to give.
+                echo = (payload["tokens"] as? JsonArray)?.let { JsonObject(mapOf("tokens" to it)) },
+                onTabClosed = ::answerTabClosed,
             )
 
-            "askDismiss" -> hub.permissions.dismissAsk(field("id"))
+            "askDismiss" -> hub.permissions.dismissAsk(sessionId, field("id"))
 
             "setMode" -> hub.changeMode(sessionId, field("mode"))
 
@@ -727,7 +740,20 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
      * the IDE itself and has nothing in between to lose a message on; an older phone sends no identifier
      * and has nothing to wait for.
      */
-    private fun takeOnce(clientId: String, asker: String, sessionId: String, payload: JsonObject, local: Boolean, say: () -> Unit) {
+    private fun takeOnce(clientId: String, asker: String, sessionId: String, payload: JsonObject, local: Boolean, say: () -> Boolean) {
+        // A phone writing into a tab that is gone, from a feed it held from before the close (see
+        // ClaudeSessionHub.phoneMayWrite). Not taken and not confirmed: the phone keeps the message and, past its
+        // patience, shows it as not delivered with Retry and the cross - the words are not lost, and no conversation
+        // is started out of them. Asked here, and answered by the hub itself too: the tab may close on the way in.
+        val notTaken = {
+            thisLogger().info("A phone wrote into $sessionId, which has no tab - not taken")
+            DiagnosticsLog.note(DiagnosticsLog.PHONE, "a message for a closed tab was not taken")
+        }
+        if (!local && !hub.phoneMayWrite(sessionId)) {
+            notTaken()
+            return
+        }
+
         val id = payload["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (local || id.isEmpty()) {
             say()
@@ -741,9 +767,14 @@ internal class SessionCommands(private val hub: ClaudeSessionHub) {
                 "a message arrived (${text.length} chars, ${images(payload).size} images)",
             )
             // Not said is not arrived: forgotten again, so the copy the phone sends next is taken.
-            runCatching(say).onFailure { failure ->
+            val said = runCatching(say).getOrElse { failure ->
                 hub.arrived.undo(sessionId, id)
                 throw failure
+            }
+            if (!said) {
+                hub.arrived.undo(sessionId, id)
+                notTaken()
+                return
             }
         } else {
             DiagnosticsLog.note(DiagnosticsLog.PHONE, "a message arrived again and was not said twice")

@@ -815,7 +815,11 @@ internal class ClaudeSessions(
         onFailure: (String) -> Unit = {},
         ifRunning: Boolean = false,
     ) {
-        if (ifRunning && !isRunning(sessionId)) return
+        if (ifRunning) {
+            // Never through [awake]: a process gone between the look and the call would be raised by it.
+            sessions[sessionId]?.takeIf { it.isRunning }?.requestMcpStatus(onResult, onFailure)
+            return
+        }
 
         awake(sessionId).requestMcpStatus(onResult, onFailure)
     }
@@ -898,7 +902,7 @@ internal class ClaudeSessions(
     fun interrupt(sessionId: String, onTimeout: () -> Unit = {}) {
         carryOns.cancel(sessionId)
         // The conversation is already gone - the panel will show it as free anyway, nothing to explain.
-        sessions[sessionId]?.interrupt(onTimeout)
+        sessions[sessionId]?.interrupt(onTimeout = onTimeout)
     }
 
     fun stop(sessionId: String) {
@@ -953,7 +957,7 @@ internal class ClaudeSessions(
         if (session.isBusy) return false
         if (!stillIdle()) return false
 
-        session.stop()
+        session.stop(goesOn = true)
         return true
     }
 
@@ -1328,7 +1332,7 @@ internal class ClaudeSessions(
 
         sessions.remove(sessionId)?.let { session ->
             if (!goesOn) session.mute()
-            session.stop()
+            session.stop(goesOn)
             Disposer.dispose(session)
         }
     }

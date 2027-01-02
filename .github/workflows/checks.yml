@@ -1,0 +1,88 @@
+name: Checks
+
+# Runs what a release runs before publishing: types, builds and tests of every package, and the
+# plugin's own tests.
+#
+# `pull_request`, never `pull_request_target`: a fork's code runs here, so the job gets a read-only
+# token and no secrets. Nobody has to run a stranger's build on their own machine to learn whether it
+# passes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: 11.5.0
+
+jobs:
+  # The names of the two jobs are read by the maintainer's merge script: rename them there as well.
+  packages:
+    name: Packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - run: pnpm build:mobile
+      - run: pnpm -r test
+
+  plugin:
+    name: Plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # The IDE the plugin compiles against is over a gigabyte. Only main writes this cache: one written
+      # by a pull request is invisible to the others and would only push main's copy out of the quota.
+      # The key leaves the plugin's own version out: it changes with every release and downloads nothing.
+      - id: platform
+        run: echo "key=$(grep '^platform' gradle.properties | cat - settings.gradle.kts gradle/wrapper/gradle-wrapper.properties | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ steps.platform.outputs.key }}
+          restore-keys: gradle-${{ runner.os }}-
+      - run: ./gradlew test --console=plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: plugin-test-report
+          path: build/reports/tests/test
+          retention-days: 7
+      - run: ./gradlew --stop
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && steps.gradle.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.cache-primary-key }}

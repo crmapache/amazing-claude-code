@@ -37,6 +37,8 @@ internal class SessionQueue {
          * by the time the turn ends they may well be looking at something else.
          */
         val context: String? = null,
+        /** Only into a tab that is there, when it fires as when it was queued - see ClaudeSessionHub.deliverPrompt. */
+        val intoOpenTab: Boolean = false,
     )
 
     private val bySession = mutableMapOf<String, MutableList<Entry>>()

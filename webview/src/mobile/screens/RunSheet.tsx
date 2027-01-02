@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { effortOptions, modelOptions, modeLabel, sameModel } from '../../catalog'
+import { effortOptions, modelOptions, modeLabel } from '../../catalog'
 import type { ModelInfo } from '../../protocol'
 import { fastModeSub, modelHasFastMode, type FastModeShown } from '../../feed/fastMode'
 import { Sheet } from './Sheet'
@@ -13,6 +13,8 @@ interface RunSheetProps {
   customModels: string[]
   /** What this conversation runs on right now. */
   model: string
+  /** The exact route chosen before the first answer shortened its name. */
+  choice?: string
   effort: string
   mode: string
   /** Fast mode for this conversation - asked for, and what the CLI said of it (see feed/fastMode.ts). */
@@ -42,15 +44,19 @@ interface RunSheetProps {
  * Fast mode sits with them for the same reason - it is about what a turn costs and how soon it answers -
  * and only on a model that has it, or while it is asked for, so that it can be turned off again.
  */
-export const RunSheet = ({ models, customModels, model, effort, mode, fast, onApply, onClose }: RunSheetProps) => {
+export const RunSheet = ({ models, customModels, model, choice, effort, mode, fast, onApply, onClose }: RunSheetProps) => {
   const t = useT()
-  const [pickedModel, setPickedModel] = useState(model)
+  // A signature can name several routes. Only the actual menu value identifies a choice.
+  const options = modelOptions(t, models, customModels)
+  const [pick, setPickedModel] = useState<string>()
+  const current = choice && options.some((row) => row.id === choice) ? choice : model
+  const change = pick !== current && options.some((row) => row.id === pick) ? pick : undefined
   const [pickedEffort, setPickedEffort] = useState(effort)
   const asked = fast.kind !== 'off'
   const [pickedFast, setPickedFast] = useState(asked)
-  const fastOffered = asked || modelHasFastMode(models, pickedModel)
+  const fastOffered = asked || modelHasFastMode(models, change ?? model)
 
-  const changed = !sameModel(pickedModel, model) || pickedEffort !== effort || pickedFast !== asked
+  const changed = change !== undefined || pickedEffort !== effort || pickedFast !== asked
 
   return (
     <Sheet
@@ -69,7 +75,7 @@ export const RunSheet = ({ models, customModels, model, effort, mode, fast, onAp
             disabled={!changed}
             onClick={() =>
               onApply({
-                model: sameModel(pickedModel, model) ? undefined : pickedModel,
+                model: change,
                 effort: pickedEffort === effort ? undefined : pickedEffort,
                 fast: pickedFast === asked ? undefined : pickedFast,
               })
@@ -82,11 +88,11 @@ export const RunSheet = ({ models, customModels, model, effort, mode, fast, onAp
     >
       <p className={m.sheetLabel}>{t.selectors.model}</p>
       <div className={m.chipWrap}>
-        {modelOptions(t, models, customModels).map((option) => (
+        {options.map((option) => (
           <button
             key={option.id}
             type="button"
-            className={`${m.pickChip} ${sameModel(option.id, pickedModel) ? m.pickChipOn : ''}`}
+            className={`${m.pickChip} ${option.id === (change ?? current) ? m.pickChipOn : ''}`}
             disabled={option.disabled}
             onClick={() => setPickedModel(option.id)}
           >

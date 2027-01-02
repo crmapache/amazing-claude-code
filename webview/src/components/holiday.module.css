@@ -96,6 +96,7 @@
   overflow: hidden;
   opacity: 0.85;
   pointer-events: none;
+  transition: opacity 0.6s ease;
 }
 
 .flake {
@@ -106,6 +107,20 @@
   animation-name: acc-xmas-fall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+}
+
+/*
+ * Nobody has been around for a while (see useResting in Holiday.tsx): the lights hold still where they are,
+ * and the snow fades out - a flake stopped mid-air reads as a speck of dust. Paused rather than removed, so
+ * the first movement of the mouse or a key in the panel sets both going from the same spot.
+ */
+.garland[data-resting] .bulb,
+.snow[data-resting] .flake {
+  animation-play-state: paused;
+}
+
+.snow[data-resting] {
+  opacity: 0;
 }
 
 /*

@@ -18,6 +18,15 @@
   font-feature-settings: 'liga' 0, 'calt' 0 !important;
 }
 
+/* A hidden JCEF tool window otherwise keeps drawing the dots and the moving status on every frame.
+   Keep layout intact for the reading position and let the animations resume where they stopped. */
+[data-acc-hidden],
+[data-acc-hidden] *,
+[data-acc-hidden] *::before,
+[data-acc-hidden] *::after {
+  animation-play-state: paused !important;
+}
+
 html,
 body,
 #root {

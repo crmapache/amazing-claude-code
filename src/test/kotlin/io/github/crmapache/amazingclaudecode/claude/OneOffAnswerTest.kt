@@ -63,4 +63,27 @@ class OneOffAnswerTest {
         assertNull(OneOffAnswer.objectIn("{\"hits\": [}"))
         assertNull(OneOffAnswer.objectIn("[1, 2]"))
     }
+
+    /** A verbose failure - blank lines, indentation, a whole page after it - reads as its first real line. */
+    @Test
+    fun `a failure reads as its first line that says anything`() {
+        val message = "\n   \n  Rate limit reached for the five-hour window  \n  at the usage page\nmore\n"
+
+        assertEquals("Rate limit reached for the five-hour window", OneOffAnswer.shortError(message, "Failed.", 240))
+    }
+
+    @Test
+    fun `a failure with no words in it reads as the fallback`() {
+        assertEquals("The search failed.", OneOffAnswer.shortError("", "The search failed.", 160))
+        assertEquals("The search failed.", OneOffAnswer.shortError(" \n\t\n  ", "The search failed.", 160))
+    }
+
+    /** The limit is counted on the trimmed line, and only a line past it is cut and marked as cut. */
+    @Test
+    fun `a failure past the limit is cut to it with an ellipsis`() {
+        val exact = "x".repeat(10)
+
+        assertEquals(exact, OneOffAnswer.shortError("  $exact  ", "Failed.", 10))
+        assertEquals("${exact}…", OneOffAnswer.shortError("${exact}y\nsecond line", "Failed.", 10))
+    }
 }

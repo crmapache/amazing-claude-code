@@ -173,6 +173,9 @@ export const zh: Dict = {
     ownFontSub: '只影响面板 - 编辑器和终端保持不变',
     ownFontChosen: (font) => `${font}，只用于面板`,
     fontsNote: '这台电脑上的等宽字体。面板按终端的方式排版，代码和表格的列才能对齐。',
+    conversation: '对话',
+    timeline: '显示对话时间线',
+    timelineHint: '你的每条消息对应一个点，排在对话左侧',
   },
 
   restoreTabs: {
@@ -753,7 +756,7 @@ export const zh: Dict = {
   keys: {
     note: '焦点在面板中时这些键才起作用。切换标签页的键与 IDE 键位映射中切换、关闭编辑器标签页的键相同。',
     notSet: '未设置',
-    keymapNote: '标签页的键、排队和打开面板是 IDE 操作 - 可在 Settings | Keymap 中重新设置。',
+    keymapNote: '标签页的键、排队、我的消息跳转和打开面板是 IDE 操作 - 可在 Settings | Keymap 中重新设置。',
     openKeymap: '在 Keymap 中修改',
     groups: { tabs: '标签页', message: '消息输入框', agent: '智能体', panel: '面板' },
     rows: {
@@ -790,6 +793,11 @@ export const zh: Dict = {
       forkWhen: '在消息流中选中文本时',
       terminal: '在终端中继续',
       terminalWhen: 'IDE 操作，指定前没有快捷键',
+      previousPrompt: '我的上一条消息',
+      nextPrompt: '我的下一条消息',
+      firstPrompt: '我的第一条消息',
+      firstPromptWhen: '已加载的消息中',
+      toBottom: '到对话底部',
     },
   },
 
@@ -938,19 +946,19 @@ export const zh: Dict = {
   },
 
   models: {
-    default: { label: '默认（推荐）', sub: '沿用本次会话启动时的模型。' },
-    opus: { sub: 'Opus 5 · 日常与复杂任务的首选' },
+    default: { label: '默认（推荐）', sub: '使用 Claude Code 的默认模型。' },
+    opus: { sub: '日常与复杂任务的首选' },
     opus1m: {
       label: 'Opus（100 万上下文）',
-      sub: 'Opus 5，100 万上下文 · 适合大型代码库上的长会话',
+      sub: '适合大型代码库上的长会话',
     },
-    fable: { sub: 'Fable 5.1 · 最难、最长的任务' },
-    sonnet: { sub: 'Sonnet 5 · 处理常规任务更省' },
+    fable: { sub: '最难、最长的任务' },
+    sonnet: { sub: '处理常规任务更省' },
     sonnet1m: {
       label: 'Sonnet（100 万上下文）',
-      sub: 'Sonnet 5，100 万上下文 · 适合大型代码库上的长会话',
+      sub: '适合大型代码库上的长会话',
     },
-    haiku: { sub: 'Haiku 4.5 · 简短回答最快' },
+    haiku: { sub: '简短回答最快' },
     opusplan: { label: 'Opus 计划模式', sub: '计划模式用 Opus，其余用 Sonnet' },
     unavailable: '不可用',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1165,6 +1173,10 @@ export const zh: Dict = {
       cancel: '不要继续',
     },
     jumpToLatest: '回到最新',
+    timeline: '对话时间线',
+    timelineEarlier: '更早的消息',
+    timelineLater: '更晚的消息',
+    timelineLoading: '加载中…',
     copyBlock: '复制这段代码',
     copyReply: '复制整条回复',
     moreActions: '更多',
@@ -1746,6 +1758,7 @@ export const zh: Dict = {
     decision: {
       planWaiting: '有计划在等你',
       questionOf: (n, total) => `第 ${n} 个问题，共 ${total} 个`,
+      tabClosed: { title: '标签页已关闭', message: '你的回复未发送。' },
       nothingWaiting: '这里没有需要你处理的事情了。',
       openConversation: '打开对话',
       nextQuestion: '下一个问题',

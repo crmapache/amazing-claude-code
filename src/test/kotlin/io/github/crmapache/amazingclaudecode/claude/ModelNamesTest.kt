@@ -100,6 +100,19 @@ class ModelNamesTest {
         assertEquals("claude-haiku-4-5-20251001", ModelNames.unmarked("claude-haiku-4-5-20251001"))
     }
 
+    // The names are the CLI's own on Vertex (list_models of 2.1.355), the signature is what its answers carry.
+    @Test
+    fun `a Vertex catalogue holds the build a transcript signs`() {
+        val vertex = setOf("default", "claude-opus-5-6", "claude-opus-4-1@20250805", "claude-sonnet-4-6[1m]", "haiku")
+
+        assertTrue(ModelNames.holds(vertex, "claude-opus-4-1-20250805"))
+        assertTrue(ModelNames.holds(vertex, "claude-opus-4-1@20250805"))
+        // The same build only: another date, another version or a window it does not name are still refused.
+        assertFalse(ModelNames.holds(vertex, "claude-opus-4-1-20250901"))
+        assertFalse(ModelNames.holds(vertex, "claude-opus-4-5-20251101"))
+        assertFalse(ModelNames.holds(vertex, "claude-opus-4-1-20250805[1m]"))
+    }
+
     @Test
     fun `an empty catalogue holds nothing`() {
         assertFalse(ModelNames.holds(emptySet(), "claude-opus-5"))

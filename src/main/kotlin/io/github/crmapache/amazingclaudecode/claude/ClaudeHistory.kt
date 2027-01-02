@@ -456,8 +456,12 @@ internal object ClaudeHistory {
      * spelling the file has for it (see [modelOf]) - empty when nothing in the file named one. Right only
      * for the conversation's end, which is what the tab opens with (see [opening]): that is the model a
      * resumed conversation is launched on.
+     *
+     * [promptsAbove] is how many messages of the person stand above this page (see [isPrompt]) - what the
+     * panel numbers them on from without having them all. Known for the conversation's end alone, as [model]
+     * is, and null wherever the reading did not cover all of it.
      */
-    data class Page(val lines: List<String>, val cursor: String?, val model: String = "")
+    data class Page(val lines: List<String>, val cursor: String?, val model: String = "", val promptsAbove: Int? = null)
 
     /**
      * The model that last answered in [lines], by the signature under the answer - the same field the
@@ -531,33 +535,63 @@ internal object ClaudeHistory {
     /**
      * What one pass over the file yields: the window a page is cut from, and the CLI's last word on the model.
      * [rewound] says the pass met a rewind's mark - the window may hold lines the rewind took out, and the
-     * page is read again without them (see [page]).
+     * page is read again without them (see [page]). [prompts] is counted only by a pass that reads to the end.
      */
-    internal data class Tail(val window: Window, val identity: String, val rewound: Boolean = false)
+    internal data class Tail(val window: Window, val identity: String, val rewound: Boolean = false, val prompts: Int? = null)
 
     /**
-     * One pass over the transcript, for two things at once.
+     * One pass over the transcript, for three things at once.
      *
      * The window is cut out of the messages (see [windowOf]); the model's full name is read off EVERY line
      * on the way there, because the line that carries it is not a message and the window never holds it
      * (see [modelIdentity]): written once when the conversation starts and again on every change, the last
      * of them may lie thousands of lines above the window. The pass reads the whole file to find its tail
-     * anyway, so the second reading costs a substring check per line.
+     * anyway, so the second reading costs a substring check per line - and so does counting the person's
+     * messages (see [isPrompt]).
      *
      * For a page asked for by a boundary the pass stops there, and what was read of the identity stops with
-     * it - which is fine, because a page's model is right only for the conversation's end (see [Page]).
+     * it - which is fine, because a page's model is right only for the conversation's end (see [Page]). A
+     * count that stopped there would be a wrong number rather than an old one, so there is none.
      */
     internal fun tailOf(lines: Sequence<String>, before: String?, pageSize: Int): Tail {
         var identity = ""
         var rewound = false
+        var prompts = 0
         val read = lines.onEach { line ->
             modelIdentity(line)?.let { identity = it }
             if (!rewound && TranscriptRewinds.marks(line)) rewound = true
         }
-        val window = windowOf(candidates(read), before, pageSize)
+        val window = windowOf(candidates(read).onEach { if (isPrompt(it)) prompts++ }, before, pageSize)
 
-        return Tail(window, identity, rewound)
+        return Tail(window, identity, rewound, prompts.takeIf { before == null })
     }
+
+    /**
+     * Whether this line is a message the person sent - what the panel's timeline puts a dot on and numbers.
+     *
+     * The feed decides the same thing from the parsed message (see addReplayedPrompt in feed/build.ts), and
+     * the two have to agree: a message on screen is numbered on from the ones counted above it. Told by
+     * the raw line all the same, as [drawsOwnRow] is, because it is asked of the whole file. What the feed
+     * tells and the row rule does not: a compaction's summary, the CLI's note of a stop, the panel's own
+     * "carry on" (see CarryOnWords), and whatever was filed under somebody else's origin.
+     *
+     * The note and the "carry on" are looked for right after a colon, where a string of the JSON begins: a
+     * person quoting them in a message has them further in, and stays a person.
+     */
+    internal fun isPrompt(line: String): Boolean =
+        line.contains(MESSAGE) &&
+            drawsOwnRow(line) &&
+            NOT_PROMPTS.none { line.contains(it) } &&
+            (!line.contains(ORIGIN) || line.contains(HUMAN_ORIGIN))
+
+    private const val ORIGIN = "\"origin\":{\"kind\":"
+    private const val HUMAN_ORIGIN = "$ORIGIN\"human\""
+
+    private val NOT_PROMPTS = listOf(
+        COMPACT_SUMMARY,
+        ":\"[Request interrupted by user]\"",
+        ":\"<${CarryOnWords.TAG}",
+    )
 
     /**
      * A page of the conversation's messages, older than [before] - the same lines [replay] would hand
@@ -597,6 +631,9 @@ internal object ClaudeHistory {
          * Its own transcript first, alone: nearly every page is cut out of it, and reaching into a source costs a
          * pass over the source's file. Only a page that climbed to the top of its own file - or was asked for by a
          * line its own file does not hold, one of the source's - is read again across the whole lineage.
+         *
+         * A fork's page that did not climb there says nothing of how many messages the conversation holds: what
+         * lies in the source was not counted, and a pass over the source is what this order exists to spare.
          */
         fun page(
             id: String,
@@ -607,8 +644,9 @@ internal object ClaudeHistory {
         ): Page {
             val own = ForkLineage.own(id, transcript, origins) ?: return Page(emptyList(), null)
             val first = tailAcross(own, before, pageSize, id)
-            if (first.window.reached && (first.window.moreAbove || !ForkLineage.inherits(id, transcript, origins))) {
-                return pageOut(first, pageSize, maxChars, weigh)
+            if (first.window.reached) {
+                if (!ForkLineage.inherits(id, transcript, origins)) return pageOut(first, pageSize, maxChars, weigh)
+                if (first.window.moreAbove) return pageOut(first.copy(prompts = null), pageSize, maxChars, weigh)
             }
 
             val whole = ForkLineage.of(id, transcript, origins)?.let { tailAcross(it, before, pageSize, id) } ?: first
@@ -673,19 +711,26 @@ internal object ClaudeHistory {
 
     /** The page itself, sliced out of a window that has already met its boundary. */
     private fun pageOut(scanned: Tail, pageSize: Int, maxChars: Int, weigh: (String) -> Int): Page {
-        val prepared = scanned.window.lines.mapNotNull(::replayLine).map(::shortened)
+        val drawn = scanned.window.lines.mapNotNull { raw -> replayLine(raw)?.let { raw to shortened(it) } }
 
         // The boundary has already done its work inside the window, so the slicing is asked for the
         // window's own end rather than for it a second time.
         val sliced = pageOf(
-            prepared,
+            drawn.map { (_, line) -> line },
             before = null,
             pageSize = pageSize,
             maxChars = maxChars,
             moreAbove = scanned.window.moreAbove,
             weigh = weigh,
         )
-        return sliced.copy(model = modelOf(lastModel(sliced.lines), scanned.identity))
+        // By the raw lines, which is what the whole was counted by: a command's wrapper is known by where it stands
+        // in the line, and preparing the line moves it. The page is the end of the window, so its lines are the last.
+        val held = drawn.takeLast(sliced.lines.size).count { (raw, _) -> isPrompt(raw) }
+
+        return sliced.copy(
+            model = modelOf(lastModel(sliced.lines), scanned.identity),
+            promptsAbove = scanned.prompts?.minus(held),
+        )
     }
 
     /**
@@ -1185,18 +1230,19 @@ internal object ClaudeHistory {
      * None of them will do as a title literally: null means a real message from the person, not an
      * internal one; "" means internal, with nothing to show; a non-empty string is the command itself,
      * the one meaningful thing the wrapping holds.
+     *
+     * The wrapping is a bare string until the command was sent with a picture: a built-in one (/clear,
+     * /compact) then keeps it as a block beside the picture's.
      */
     internal fun serviceReplica(payload: JsonObject): String? {
-        val content = payload["message"]?.jsonObject?.get("content") as? JsonPrimitive ?: return null
-        if (!content.isString) return null
-        val text = content.content.trim()
+        val text = firstBlock(payload).trim()
 
         return when {
             // The order of tags in the wrapping is not fixed: built-in commands (/model, /compact) put
             // the name first, skills and plugins the caption. The parsing used to expect only the first
             // order, and a conversation started by a skill was listed as a raw
             // "<command-message>task</command-message>".
-            text.startsWith("<command-name>") || text.startsWith("<command-message>") -> commandTitle(text)
+            text.startsWith("<command-name>") || text.startsWith("<command-message>") -> stripImageTags(commandTitle(text))
             text.startsWith("<local-command-") || text.startsWith("<task-notification>") -> ""
             else -> null
         }
@@ -1231,6 +1277,18 @@ internal object ClaudeHistory {
      * as the native picker shows it.
      */
     internal fun firstText(payload: JsonObject): String {
+        val rawLines = withoutShellText(firstBlock(payload)).lineSequence().filter { it.isNotBlank() }.toList()
+        val meaningful = rawLines
+            .map { stripImageTags(it) }
+            .filter { it.isNotEmpty() && !isAttachmentLine(it) }
+
+        val joined = meaningful.ifEmpty { rawLines.takeLast(1) }.joinToString(" ")
+
+        return truncateAtWord(joined, 120)
+    }
+
+    /** A message's first text, whichever shape its content is kept in: an array of blocks or a bare string. */
+    private fun firstBlock(payload: JsonObject): String {
         val content = payload["message"]?.jsonObject?.get("content") ?: return ""
 
         val text = runCatching {
@@ -1239,14 +1297,7 @@ internal object ClaudeHistory {
                 .firstOrNull { it.isNotBlank() }
         }.getOrNull() ?: runCatching { content.jsonPrimitive.contentOrNull }.getOrNull()
 
-        val rawLines = withoutShellText(text.orEmpty()).lineSequence().filter { it.isNotBlank() }.toList()
-        val meaningful = rawLines
-            .map { stripImageTags(it) }
-            .filter { it.isNotEmpty() && !isAttachmentLine(it) }
-
-        val joined = meaningful.ifEmpty { rawLines.takeLast(1) }.joinToString(" ")
-
-        return truncateAtWord(joined, 120)
+        return text.orEmpty()
     }
 
     /**

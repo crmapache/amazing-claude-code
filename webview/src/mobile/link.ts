@@ -210,6 +210,15 @@ export class Link {
    */
   private retired = false
 
+  /**
+   * The IDE has said, in the open, that it no longer knows this device.
+   *
+   * Only a word for the screen, since anybody carrying frames could have written it: the knocking goes on.
+   * But the word stays until the IDE takes this device back. Every silence and every reconnect after it is
+   * the same refusal, and "connecting…" over a pairing that is gone sends a person off to wait.
+   */
+  private refused = false
+
   /** What is still going out, so that frames leave in the order they were asked for - see [send]. */
   private outgoing: Promise<void> = Promise.resolve()
 
@@ -260,7 +269,7 @@ export class Link {
     // A line that has answered nothing for minutes keeps saying so while it is rebuilt: without this
     // the words a person is reading are replaced by "connecting…" every three minutes, for a second,
     // by the very teardown that proves nothing is there.
-    this.events.onState(this.longQuiet() ? 'silent' : this.attempts === 0 ? 'connecting' : 'reconnecting')
+    this.events.onState(this.unanswered(this.attempts === 0 ? 'connecting' : 'reconnecting'))
 
     const address = base64url(unbase64url(this.agent.deviceId))
     const socket = new WebSocket(`${relayAddress(this.agent.relay)}/v1/device?id=${address}`)
@@ -278,7 +287,7 @@ export class Link {
       this.startBeat()
       // Not "connected" yet: this is the relay taking the socket, and the relay is up whether or not
       // the machine with the IDE on it is. What answers that is the handshake below.
-      this.events.onState('connecting')
+      this.events.onState(this.unanswered('connecting'))
       void this.resume()
     }
 
@@ -302,7 +311,7 @@ export class Link {
       const displaced = event.code === CLOSE_DISPLACED
       if (!displaced) this.attempts += 1
 
-      this.events.onState(displaced ? 'elsewhere' : this.longQuiet() ? 'silent' : 'reconnecting')
+      this.events.onState(displaced ? 'elsewhere' : this.unanswered('reconnecting'))
 
       const wait = reconnectAfter(event.code, document.visibilityState === 'visible', this.attempts)
       if (wait === null) return
@@ -346,6 +355,12 @@ export class Link {
   /** Whether the wait for this IDE has gone on long enough to be worth different words. */
   private longQuiet(): boolean {
     return this.quietSince > 0 && Date.now() - this.quietSince > SILENT_AFTER_MS
+  }
+
+  /** What to call a line with no keys: [passing], unless something truer is known about it. */
+  private unanswered(passing: LinkState): LinkState {
+    if (this.refused) return 'revoked'
+    return this.longQuiet() ? 'silent' : passing
   }
 
   /**
@@ -528,14 +543,18 @@ export class Link {
       }
 
       /*
-       * "This machine no longer knows you", said to a device that came back after being let go of.
+       * "This machine no longer knows you", said to a device that came back after being let go of, or
+       * whose key the machine has lost.
        *
-       * It cannot be sealed - the key it would have been sealed with is exactly what was deleted - so
+       * It cannot be sealed - the key it would have been sealed with is exactly what is missing - so
        * whoever carries frames could write one. It is therefore allowed to change what the screen says
        * and nothing else: the handshake goes on being offered on its own timetable, so a forgery costs
        * a wrong label until the real IDE answers, and never a phone that has stopped trying.
        */
-      if (opening?.k === 'revoked') this.events.onState('revoked')
+      if (opening?.k === 'revoked') {
+        this.refused = true
+        this.events.onState('revoked')
+      }
 
       return
     }
@@ -622,6 +641,7 @@ export class Link {
    */
   private async finishResume(ack: { ephemeralPub: string; for?: string }): Promise<void> {
     const pending = this.pendingResume
+    const socket = this.socket
     if (!pending) return
 
     // The answer to an offer this side has already moved past - one that waited in the relay while the
@@ -632,7 +652,7 @@ export class Link {
 
     const agentEphemeral = await importPublic(ack.ephemeralPub)
 
-    this.keys = await resumeSession(
+    const keys = await resumeSession(
       // Worked out from the static key rather than read back from the database - see longLivedAuth.
       await longLivedAuth(this.agent.staticPrivate, this.agent.agentStaticPublic),
       await agree(pending.ephemeral.privateKey, agentEphemeral),
@@ -642,12 +662,18 @@ export class Link {
       pending.ephemeralPub,
     )
 
+    // The line this answer came over went while the keys were being worked out - dropped, dialled again,
+    // or closed because the pairing behind it was replaced - and the keys belong to it.
+    if (this.socket !== socket) return
+
+    this.keys = keys
+
     // The worker that shows a notification while this app is closed needs the same keys, and cannot
     // ask this code for them - it runs in a different context entirely. So they are put where both can
     // reach them, as handles the browser will use and never hand back as bytes.
     void writeSetting('pushKeys', {
-      fromAgent: this.keys.fromAgent,
-      noncePrefixFromAgent: this.keys.noncePrefixFromAgent,
+      fromAgent: keys.fromAgent,
+      noncePrefixFromAgent: keys.noncePrefixFromAgent,
     })
 
     // Counters start again with the keys, which is precisely why they may: a fresh key never meets an
@@ -659,6 +685,7 @@ export class Link {
     // The IDE has spoken: this is the moment the machine is genuinely reachable, and the only honest
     // moment to say so.
     this.quietSince = 0
+    this.refused = false
     this.stopWaitingForAgent()
     this.events.onState('connected')
 
@@ -676,7 +703,7 @@ export class Link {
 
     this.answering = window.setTimeout(() => {
       this.answering = null
-      if (!this.keys && !this.closed) this.events.onState(this.longQuiet() ? 'silent' : 'asleep')
+      if (!this.keys && !this.closed) this.events.onState(this.unanswered('asleep'))
     }, AGENT_SILENCE_MS)
   }
 

@@ -1092,6 +1092,8 @@
 }
 
 .sheetClose {
+  display: grid;
+  place-items: center;
   flex: none;
   width: var(--acc-hit);
   height: var(--acc-hit);
@@ -1184,6 +1186,30 @@
   flex-direction: column;
   justify-content: flex-end;
   background: var(--acc-scrim-soft);
+}
+
+/* Only the refusal may arrive while search or the drawer (both at 45) is open. */
+.sheetScrim.answerScrim {
+  z-index: 46;
+}
+
+.answerScrim .noteBad {
+  text-box: trim-both cap alphabetic;
+  padding-block: calc(var(--acc-sp-3) + (1lh - 1cap) / 2);
+}
+
+.refusedAnswer {
+  margin: 0 0 var(--acc-sp-3);
+  padding: var(--acc-sp-3);
+  border-radius: var(--acc-r-pill);
+  background: var(--acc-bg-raised);
+  color: var(--acc-fg-body);
+  font-size: var(--acc-fs-body);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .sheet {

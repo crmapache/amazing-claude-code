@@ -177,6 +177,9 @@ export const fr: Dict = {
     ownFontSub: 'Le panneau seul - l’éditeur et le terminal restent tels quels',
     ownFontChosen: (font) => `${font}, dans le panneau seul`,
     fontsNote: 'Polices à chasse fixe de cet ordinateur. Le panneau est composé comme un terminal, pour que le code et les tableaux gardent leurs colonnes.',
+    conversation: 'CONVERSATION',
+    timeline: 'Afficher la frise de la conversation',
+    timelineHint: 'Un point pour chacun de vos messages, à gauche du fil',
   },
 
   restoreTabs: {
@@ -761,7 +764,7 @@ export const fr: Dict = {
   keys: {
     note: "Les touches marchent tant que le focus est dans le volet. Celles des onglets sont celles qui changent et ferment les onglets de l'éditeur dans le keymap de ton IDE.",
     notSet: 'Non défini',
-    keymapNote: "Les touches des onglets, la file et l'ouverture du volet sont des actions de l'IDE - réassigne-les dans Settings | Keymap.",
+    keymapNote: "Les touches des onglets, la file, vos messages et l'ouverture du volet sont des actions de l'IDE - réassigne-les dans Settings | Keymap.",
     openKeymap: 'Modifier dans Keymap',
     groups: { tabs: 'Onglets', message: 'Champ du message', agent: 'Agent', panel: 'Volet' },
     rows: {
@@ -798,6 +801,11 @@ export const fr: Dict = {
       forkWhen: 'avec du texte sélectionné dans le fil',
       terminal: 'Continuer dans le terminal',
       terminalWhen: 'une action de l’IDE, sans touche tant que vous n’en attribuez pas',
+      previousPrompt: 'Votre message précédent',
+      nextPrompt: 'Votre message suivant',
+      firstPrompt: 'Votre premier message',
+      firstPromptWhen: 'parmi ceux déjà chargés',
+      toBottom: 'Bas de la conversation',
     },
   },
 
@@ -948,19 +956,19 @@ export const fr: Dict = {
   },
 
   models: {
-    default: { label: 'Par défaut (recommandé)', sub: 'Utilise le modèle avec lequel démarre cette session.' },
-    opus: { sub: 'Opus 5 · Le meilleur au quotidien et sur les tâches complexes' },
+    default: { label: 'Par défaut (recommandé)', sub: 'Utilise le modèle par défaut de Claude Code.' },
+    opus: { sub: 'Le meilleur au quotidien et sur les tâches complexes' },
     opus1m: {
       label: 'Opus (contexte 1M)',
-      sub: 'Opus 5 avec contexte 1M · Pour de longues sessions sur de grosses bases de code',
+      sub: 'Pour de longues sessions sur de grosses bases de code',
     },
-    fable: { sub: 'Fable 5.1 · Pour les tâches les plus dures et les plus longues' },
-    sonnet: { sub: 'Sonnet 5 · Économe sur les tâches de routine' },
+    fable: { sub: 'Pour les tâches les plus dures et les plus longues' },
+    sonnet: { sub: 'Économe sur les tâches de routine' },
     sonnet1m: {
       label: 'Sonnet (contexte 1M)',
-      sub: 'Sonnet 5 avec contexte 1M · Pour de longues sessions sur de grosses bases de code',
+      sub: 'Pour de longues sessions sur de grosses bases de code',
     },
-    haiku: { sub: 'Haiku 4.5 · Le plus rapide pour les réponses courtes' },
+    haiku: { sub: 'Le plus rapide pour les réponses courtes' },
     opusplan: { label: 'Opus en mode plan', sub: 'Opus en mode plan, Sonnet le reste du temps' },
     unavailable: 'indisponible',
     /** The line under a model the agent moved to by itself - see modelMenu. */
@@ -1176,6 +1184,10 @@ export const fr: Dict = {
       cancel: 'Ne pas reprendre',
     },
     jumpToLatest: 'Aller au plus récent',
+    timeline: 'Frise de la conversation',
+    timelineEarlier: 'Messages précédents',
+    timelineLater: 'Messages suivants',
+    timelineLoading: 'Chargement…',
     copyBlock: 'Copier ce bloc',
     copyReply: 'Copier toute la réponse',
     moreActions: 'Plus',
@@ -1770,6 +1782,7 @@ export const fr: Dict = {
     decision: {
       planWaiting: 'Un plan attend',
       questionOf: (n, total) => `Question ${n} sur ${total}`,
+      tabClosed: { title: 'L’onglet est fermé', message: 'Ta réponse n’a pas été envoyée.' },
       nothingWaiting: 'Plus rien ne t’attend ici.',
       openConversation: 'Ouvrir la conversation',
       nextQuestion: 'Question suivante',

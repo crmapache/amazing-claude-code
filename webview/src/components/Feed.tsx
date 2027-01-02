@@ -3,25 +3,30 @@ import {
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type Ref,
 } from 'react'
-import { drawnInFeed, openThought, spokenAnswer } from '../feed/build'
+import { beginsMidway, drawnInFeed, openThought, spokenAnswer } from '../feed/build'
 import { copiedText } from '../feed/copy'
 import { parseParagraphs } from '../feed/markdown'
 import { PIN_LIMIT, isPinned, pinnedRows, type SavedPin } from '../feed/pins'
-import { placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
+import { isAtBottom, placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
 import { matchSpans } from '../feed/searchText'
 import { agentsWaiting, askerOf } from '../feed/streamStatus'
+import { READING_LINE } from '../feed/timeline'
 import { mathVersion, subscribeMath } from '../math'
 import type { PaintedTerm } from '../protocol'
 import type { FeedItem, FeedRowItem, ToolItem, UserItem } from '../feed/types'
 import type { PanelState } from '../feed/panelState'
 import type { CardState } from '../hooks/useCardState'
+import { useTimelinePrompts, type FeedScroll, type ParkedFeed } from '../hooks/useConversationTimeline'
+import { ConversationTimeline, type TimelineHandle } from './ConversationTimeline'
 import s from './feed.module.css'
 import { BashCard } from './items/BashCard'
 import { ChangesRow, type RevertChanges } from './items/ChangesRow'
@@ -54,9 +59,6 @@ import { PinnedBar } from './PinnedBar'
 import { ScrollThumb } from './ScrollThumb'
 import { useT } from '../i18n'
 
-/** A dozen and a half pixels of slack: scrolling lands exactly at the bottom only rarely. */
-const BOTTOM_THRESHOLD_PX = 16
-
 /** How long an opened card keeps the feed in place - long enough for it to finish growing. */
 const HOLD_MS = 400
 
@@ -80,9 +82,6 @@ const highlightRegistry = (): HighlightRegistry | undefined => {
   return 'highlights' in CSS ? CSS.highlights : undefined
 }
 
-const isAtBottom = (element: HTMLElement): boolean =>
-  element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX
-
 interface FeedProps {
   items: FeedItem[]
   streamingText: string
@@ -91,6 +90,8 @@ interface FeedProps {
   /** The chunks of a thought that have arrived but have not yet gathered into a finished thinking block. */
   streamingThinking: string
   streaming: boolean
+  /** The IDE has hidden its window. The conversation continues without the per-frame reveal. */
+  paused?: boolean
   streamStatus: string
   /**
    * The status line speaks not about work but about waiting out someone else's breakage - a failed API
@@ -231,6 +232,20 @@ interface FeedProps {
    */
   onActions?: (item: FeedItem) => void
   /**
+   * Whether the feed shows its timeline, a dot per message of the person down its left (see
+   * ConversationTimeline). The panel's own feed alone: an agent's log and a scenario's step hold no
+   * conversation to find one's way through, and a phone has no room for the strip.
+   */
+  timeline?: boolean
+  /** The panel's keys that walk the conversation - see FeedNavigation. */
+  navigation?: Ref<FeedNavigation>
+  /** A page asked for with [onLoadEarlier] is on its way. */
+  loadingEarlier?: boolean
+  /** The timeline has taken the feed somewhere: a jump of another kind still under way is off. */
+  onNavigate?: () => void
+  /** How many of the person's messages stand above the first loaded one - see promptsBefore in feed/build. */
+  promptsBefore?: number
+  /**
    * When the IDE carries this conversation on by itself after a limit - see PanelState.carryOn. Drawn as the
    * last row of the feed, with [onCancelCarryOn] as the way to say no.
    */
@@ -239,12 +254,22 @@ interface FeedProps {
   onCancelCarryOn?: () => void
 }
 
+/** Walking the conversation from outside the feed: what the panel's own keys ask for (see PanelKeys.kt). */
+export interface FeedNavigation {
+  /** That many of the person's messages down, or up when negative. */
+  step: (by: number) => void
+  /** The first message that is loaded. */
+  first: () => void
+  bottom: () => void
+}
+
 export const Feed = ({
   items,
   streamingText,
   streamingId,
   streamingThinking,
   streaming,
+  paused = false,
   streamStatus,
   statusStalled,
   cards,
@@ -272,6 +297,11 @@ export const Feed = ({
   onFindPin,
   onPin,
   onActions,
+  timeline,
+  navigation,
+  loadingEarlier = false,
+  onNavigate,
+  promptsBefore,
   carryOn,
   onCancelCarryOn,
 }: FeedProps) => {
@@ -312,7 +342,15 @@ export const Feed = ({
    * back at itself must not show while it streams either - see spokenAnswer, and the same call in
    * applyAssistant for the finished block.
    */
-  const { text: pacedText } = useSmoothStream(spokenAnswer(streamingText), { done: !streaming, unit: REVEAL_UNIT })
+  const spoken = useMemo(() => spokenAnswer(streamingText), [streamingText])
+  const { text: pacedText, reset } = useSmoothStream(spoken, { done: !streaming, unit: REVEAL_UNIT })
+  // Stop the pacer on hide and on each occasional update while hidden. On return, put the cursor
+  // straight at the latest text before paint. Only words that arrive afterwards should animate.
+  const wasPaused = useRef(false)
+  useLayoutEffect(() => {
+    if (paused || wasPaused.current) reset(spoken)
+    wasPaused.current = paused
+  }, [paused, spoken, reset])
 
   /**
    * The printing thought and answer live in the same list as everything else rather than as separate
@@ -327,26 +365,23 @@ export const Feed = ({
    */
   const openThink = streamingThinking ? openThought(settled) : -1
 
-  const rows: FeedRowItem[] = [
-    ...settled.map((item, index) =>
-      index === openThink && item.kind === 'think'
-        ? { ...item, thoughts: [...item.thoughts, streamingThinking], pending: true }
-        : item,
-    ),
-    ...(streamingThinking && openThink < 0
-      ? [{ id: 'streaming-think', kind: 'think' as const, thoughts: [streamingThinking], pending: true }]
-      : []),
-    ...(pacedText
-      ? [
-          {
-            id: streamingId ?? 'streaming',
-            kind: 'text' as const,
-            paragraphs: parseParagraphs(pacedText),
-            source: pacedText,
-          },
-        ]
-      : []),
-  ]
+  const rows = useMemo(() => {
+    if (!streamingThinking && !pacedText) return settled
+
+    const next = settled.slice()
+    if (streamingThinking) {
+      const thought = next[openThink]
+      if (thought?.kind === 'think') {
+        next[openThink] = { ...thought, thoughts: [...thought.thoughts, streamingThinking], pending: true }
+      } else {
+        next.push({ id: 'streaming-think', kind: 'think', thoughts: [streamingThinking], pending: true })
+      }
+    }
+    if (pacedText) {
+      next.push({ id: streamingId ?? 'streaming', kind: 'text', paragraphs: parseParagraphs(pacedText), source: pacedText })
+    }
+    return next
+  }, [settled, streamingThinking, openThink, pacedText, streamingId])
 
   /**
    * The lists of changed files a message has been written after. They stay as a record - the rows still open
@@ -387,6 +422,20 @@ export const Feed = ({
   const stick = useRef(true)
   /** The same thing, but in state - whether to draw the "down" button depends on it. */
   const [stuck, setStuck] = useState(true)
+
+  /**
+   * Where the timeline has left the feed, for as long as it stands there - see [bringPrompt].
+   *
+   * The feed may well be at its end then, and does not stick to it: a message on the last screen has been gone to
+   * on purpose, and an answer printing below would drag it away with the very next word.
+   */
+  const parked = useRef<ParkedFeed | undefined>(undefined)
+
+  /** Scrolls by what was added above the reading, which leaves it where it was - and the timeline's place with it. */
+  const shiftTo = useCallback((element: HTMLElement, top: number) => {
+    element.scrollTop = top
+    if (parked.current) parked.current = { ...parked.current, top: element.scrollTop }
+  }, [])
 
   /**
    * The row a person last pressed something in, and where it stood at that moment.
@@ -439,6 +488,7 @@ export const Feed = ({
         // whether it still sticks: unfolding at the very bottom leaves it there, unfolding higher up does
         // not.
         element.scrollTop += holding.row.getBoundingClientRect().top - holding.top
+        parked.current = undefined
         const atBottom = isAtBottom(element)
         stick.current = atBottom
         setStuck(atBottom)
@@ -448,6 +498,15 @@ export const Feed = ({
 
     if (stick.current) {
       element.scrollTop = element.scrollHeight
+      return
+    }
+
+    // The message it was left at is gone - the conversation was cleared, or cut back past it. Nothing scrolls
+    // when that happens at the very top, and nothing else would ever let the feed follow an answer again.
+    if (parked.current && !parked.current.row.isConnected) parked.current = undefined
+
+    if (parked.current) {
+      setStuck(isAtBottom(element))
       return
     }
 
@@ -561,7 +620,7 @@ export const Feed = ({
 
     const pages = earlierPages ?? 0
     if (pages !== measured.current.pages && !stick.current) {
-      element.scrollTop = measured.current.top + (element.scrollHeight - measured.current.height)
+      shiftTo(element, measured.current.top + (element.scrollHeight - measured.current.height))
     }
 
     measured.current = { pages, height: element.scrollHeight, top: element.scrollTop }
@@ -588,19 +647,32 @@ export const Feed = ({
   }, [stuck, settledTailId])
 
   const anchor = seenId.current
-  const seenAt = anchor === undefined ? -1 : rows.findIndex((row) => row.id === anchor)
+  const seenAt = stuck || anchor === undefined ? -1 : rows.findIndex((row) => row.id === anchor)
   /** The anchor is gone from the feed (a plan card decided, an error dismissed): claim nothing unread. */
   const unread =
-    anchor !== undefined && seenAt < 0 ? 0 : rows.slice(seenAt + 1).filter((item) => item.kind !== 'user').length
+    stuck || (anchor !== undefined && seenAt < 0) ? 0 : rows.slice(seenAt + 1).filter((item) => item.kind !== 'user').length
+
+  /**
+   * The person has asked for a place in the feed, and whatever else was holding it or about to move it is
+   * overruled: a row held where it was pressed (see [holdPressed]) would pull the feed back on the next growth
+   * of any card, and a jump still waiting for its page would take the reading away later.
+   *
+   * The timeline is told to look again, because the feed may already stand where it was asked to go: it does
+   * not scroll then, and the message picked before would stay the active one.
+   */
+  const letGo = useCallback(() => {
+    held.current = null
+    parked.current = undefined
+    timelineRef.current?.giveUp()
+    timelineRef.current?.measure()
+    onNavigate?.()
+  }, [onNavigate])
 
   const jumpToBottom = () => {
     const element = view.current
     if (!element) return
 
-    // Whatever was being held in place has just been overruled by a person asking for the end
-    // (see [holdPressed]): left standing, the pin would pull the feed back out of the bottom on the
-    // next growth of any card.
-    held.current = null
+    letGo()
     stick.current = true
     setStuck(true)
     element.scrollTop = element.scrollHeight
@@ -627,11 +699,17 @@ export const Feed = ({
     [cards, holdPressed],
   )
 
+  const prompts = useTimelinePrompts(items, pins, streamingId)
+  const timelineRef = useRef<TimelineHandle | null>(null)
+
   useEffect(() => {
     const element = view.current
     if (!element) return
 
-    const observer = new ResizeObserver(toBottom)
+    const observer = new ResizeObserver(() => {
+      toBottom()
+      timelineRef.current?.measure()
+    })
     for (const child of Array.from(element.children)) observer.observe(child)
     observer.observe(element)
 
@@ -660,9 +738,7 @@ export const Feed = ({
     const row = element?.querySelector<HTMLElement>(`[data-acc-id="${CSS.escape(rowId)}"]`)
     if (!element || !row) return false
 
-    // The same reason as in [jumpToBottom]: a jump asked for by hand outranks any pinned row, including
-    // the one this feed restored itself to a moment ago.
-    held.current = null
+    letGo()
     stick.current = false
     setStuck(false)
     element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight * 0.3
@@ -670,7 +746,7 @@ export const Feed = ({
     // instead of letting the first jump's timer put the light out under the second.
     setLit({ row: rowId, at: performance.now() })
     return true
-  }, [])
+  }, [letGo])
 
   useLayoutEffect(() => {
     if (!focus) return
@@ -828,8 +904,51 @@ export const Feed = ({
     padded.current = pinsHeight
     if (!element || before === undefined || before === pinsHeight || stick.current) return
 
-    element.scrollTop += pinsHeight - before
-  }, [pinsHeight])
+    shiftTo(element, element.scrollTop + pinsHeight - before)
+  }, [pinsHeight, shiftTo])
+
+  /**
+   * Take the feed to a message picked on the timeline: its top on the reading line, the very one the timeline
+   * finds the message being read by (see activePrompt).
+   *
+   * It goes on sticking to the bottom only for the last message - see [parked] for the others.
+   */
+  const bringPrompt = useCallback(
+    (row: HTMLElement, last: boolean) => {
+      const element = view.current
+      if (!element) return
+
+      letGo()
+      const line = pinsHeight + (element.clientHeight - pinsHeight) * READING_LINE
+      element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - line
+
+      const atBottom = isAtBottom(element)
+      stick.current = last && atBottom
+      parked.current = stick.current ? undefined : { row, top: element.scrollTop, atEnd: atBottom }
+      setStuck(atBottom)
+    },
+    [pinsHeight, letGo],
+  )
+  const timelineScroll = useMemo<FeedScroll>(() => ({ view, bring: bringPrompt, parked }), [bringPrompt])
+
+  useImperativeHandle(navigation, () => ({
+    step: (by) => timelineRef.current?.step(by),
+    first: () => timelineRef.current?.first(),
+    bottom: jumpToBottom,
+  }))
+
+  /**
+   * A message sent from the last screen is followed, as it is by anybody standing at the end: having picked a
+   * message there on the timeline is no reason for one's own next one to appear out of sight.
+   */
+  const lastSaid = prompts.at(-1)?.item.id
+
+  useLayoutEffect(() => {
+    if (!parked.current?.atEnd) return
+    parked.current = undefined
+    stick.current = true
+    toBottom()
+  }, [lastSaid, toBottom])
 
   /**
    * The pinned messages, resolved against what stands in the feed right now (see pinnedRows).
@@ -841,9 +960,60 @@ export const Feed = ({
   const pinnedItems = useMemo(() => pinnedRows(rows, pins ?? [], savedPins), [rows, pins, savedPins])
   const pinsFull = (pins?.length ?? 0) >= PIN_LIMIT
 
+  // Reuse the row elements themselves. Memoizing just ItemView still built every wrapper and compared
+  // every card's props on every frame. Keep a single keyed list so settling an answer preserves its DOM.
+  const rowView = useCallback(
+    (item: FeedRowItem) => (
+      <div
+        key={item.id}
+        className={item.id === litRow ? `${s.row} ${s.rowLit}` : s.row}
+        data-acc-row=""
+        data-acc-id={item.id}
+      >
+        <ItemView
+          item={item}
+          cards={folding}
+          lastPendingId={item.kind === 'toolGroup' ? lastPendingId : undefined}
+          waiting={item.kind === 'task' && waitingAgents.has(item.id)}
+          awaitingPlan={item.kind === 'plan' && streaming}
+          onPlanDecision={onPlanDecision}
+          onDismissError={onDismissError}
+          onOpenLink={onOpenLink}
+          signIn={signIn}
+          onSettingSources={onSettingSources}
+          onTerminal={onTerminal}
+          onRevertChanges={closedChanges.has(item.id) ? undefined : onRevertChanges}
+          projectRoot={projectRoot}
+          onReuse={onReuse}
+          onRewind={onRewind}
+          onLoadEarlier={onLoadEarlier}
+          onOpenConversation={onOpenConversation}
+          userLabel={userLabel}
+          onPin={onPin}
+          pinned={pins ? isPinned(pins, item) : false}
+          pinsFull={pinsFull}
+          onActions={onActions}
+        />
+      </div>
+    ),
+    [
+      litRow, folding, lastPendingId, waitingAgents, streaming, onPlanDecision, onDismissError,
+      onOpenLink, signIn, onSettingSources, onTerminal, closedChanges, onRevertChanges, projectRoot,
+      onReuse, onRewind, onLoadEarlier, onOpenConversation, userLabel, onPin, pins, pinsFull, onActions,
+    ],
+  )
+  const settledViews = useMemo(() => settled.map(rowView), [settled, rowView])
+  const rowViews = useMemo(() => {
+    if (rows === settled) return settledViews
+    const next = settledViews.slice()
+    if (openThink >= 0) next[openThink] = rowView(rows[openThink]!)
+    for (let i = settled.length; i < rows.length; i++) next.push(rowView(rows[i]!))
+    return next
+  }, [settled, settledViews, rows, openThink, rowView])
+
   return (
     <div
-      className={s.feedWrap}
+      className={timeline ? `${s.feedWrap} ${s.withTimeline}` : s.feedWrap}
       // How much slack the feed keeps at its top for the strip lying over it - see .pins and .feed.
       style={{ ['--acc-pins-height']: `${pinsHeight}px` } as CSSProperties}
     >
@@ -875,7 +1045,9 @@ export const Feed = ({
         onScroll={(event) => {
           const element = event.currentTarget
           const atBottom = isAtBottom(element)
-          stick.current = atBottom
+          // Any scroll away from where the timeline left the feed is somebody reading on.
+          if (parked.current && Math.abs(element.scrollTop - parked.current.top) >= 1) parked.current = undefined
+          stick.current = atBottom && !parked.current
           setStuck(atBottom)
           // Where the reading is, measured when it moves rather than when React happens to look: setStuck
           // bails out once the answer stops changing, and every scroll after the first would leave the
@@ -891,39 +1063,7 @@ export const Feed = ({
           </div>
         ) : null}
 
-        {rows.map((item) => (
-          <div
-            key={item.id}
-            className={item.id === litRow ? `${s.row} ${s.rowLit}` : s.row}
-            data-acc-row=""
-            data-acc-id={item.id}
-          >
-            <ItemView
-              item={item}
-              cards={folding}
-              lastPendingId={lastPendingId}
-              waitingAgents={waitingAgents}
-              awaitingPlan={streaming}
-              onPlanDecision={onPlanDecision}
-              onDismissError={onDismissError}
-              onOpenLink={onOpenLink}
-              signIn={signIn}
-              onSettingSources={onSettingSources}
-              onTerminal={onTerminal}
-              onRevertChanges={closedChanges.has(item.id) ? undefined : onRevertChanges}
-              projectRoot={projectRoot}
-              onReuse={onReuse}
-              onRewind={onRewind}
-              onLoadEarlier={onLoadEarlier}
-              onOpenConversation={onOpenConversation}
-              userLabel={userLabel}
-              onPin={onPin}
-              pinned={pins ? isPinned(pins, item) : false}
-              pinsFull={pinsFull}
-              onActions={onActions}
-            />
-          </div>
-        ))}
+        {rowViews}
 
         {/* The plan to carry on after a limit stands below everything said so far, where the next turn will
             begin: it is about what comes next, not about anything in the feed (see CarryOnRow). */}
@@ -948,6 +1088,20 @@ export const Feed = ({
         ) : null}
 
       </main>
+
+      {timeline !== undefined ? (
+        <ConversationTimeline
+          ref={timelineRef}
+          shown={timeline}
+          scroll={timelineScroll}
+          prompts={prompts}
+          before={promptsBefore}
+          midway={beginsMidway(items)}
+          pinsHeight={pinsHeight}
+          onLoadEarlier={onLoadEarlier}
+          loading={loadingEarlier}
+        />
+      ) : null}
 
       <ScrollThumb targetRef={view} />
 
@@ -986,8 +1140,8 @@ interface ItemViewProps {
   cards: CardState
   /** The id of the call genuinely awaiting permission right now (or undefined when there is none). */
   lastPendingId: string | undefined
-  /** The agent cards standing on a decision of theirs - see agentsWaiting. */
-  waitingAgents: ReadonlySet<string>
+  /** This agent is waiting for a decision - see agentsWaiting. */
+  waiting: boolean
   /** Whether a turn is running: whether the buttons under a plan are alive depends on it (see PlanCard). */
   awaitingPlan: boolean
   onPlanDecision: (itemId: string, decision: 'approve' | 'keepPlanning') => void
@@ -1021,21 +1175,14 @@ interface ItemViewProps {
 /**
  * A settled card does not change - and there is no reason to redraw it.
  *
- * While an answer is running, the feed updates every frame: the text arrives a couple of characters at a
- * time, and on every such portion React walks the whole list. Without this memoization every card of the
- * conversation would be reassembled along with the printing line - hundreds of nodes with markup, diffs
- * and command logs, whole, every time. Hence the stalls that made the panel fall behind what was
- * happening.
- *
- * This works precisely because everything else around it is stable: events are appended to the feed
- * without reassembling what already lies there (see reducePanel), while the cards' state and the handlers
- * keep their references (useCardState, App).
+ * A new tool result or timer can replace the list while leaving most items untouched. Give a card
+ * only its own waiting state, so that a new set of waiting agents leaves unrelated cards alone.
  */
 const ItemView = memo(({
   item,
   cards,
   lastPendingId,
-  waitingAgents,
+  waiting,
   awaitingPlan,
   onPlanDecision,
   onDismissError,
@@ -1104,7 +1251,7 @@ const ItemView = memo(({
           item={item}
           open={cards.isOpen(item.id)}
           onToggle={() => cards.toggle(item.id)}
-          waiting={waitingAgents.has(item.id)}
+          waiting={waiting}
         />
       )
 
