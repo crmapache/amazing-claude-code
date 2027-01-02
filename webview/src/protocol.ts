@@ -149,7 +149,7 @@ export interface ClosedTab {
   kind: 'chat' | 'fork' | 'panel'
   title: string
   closedAt: number
-  /** The conversation it held, if one was born in it - so a row of something open again can be left out. */
+  /** The conversation it held, if one was born in it - so its row can name it, and be left out once it is open again. */
   conversationId?: string
   /** For one of the panel's own tabs: its identifier on the strip (see isPanelTab in tabs.ts). */
   id?: string

@@ -616,6 +616,7 @@ export const zh: Dict = {
         `${from} 无法承接这次运行，其他账号也没有余量。运行正在等待${clock ? `，会在 ${clock} 自动继续` : ''}。`,
       unfitResting: (account, clock) =>
         `${account} 无法承接这次运行，其他账号也没有余量 - 将在 ${clock} 自动继续`,
+      clockOnDay: (clock, day) => `${day} ${clock}`,
     },
     help: {
       button: '什么是场景',

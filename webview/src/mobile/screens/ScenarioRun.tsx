@@ -200,7 +200,7 @@ export const ScenarioRun = ({
         {!over && run.limit ? (
           <div className={m.limitWait}>
             <span className={m.limitWaitLabel}>{t.scenarios.run.limitLabel}</span>
-            <span>{limitText(t, run.limit)}</span>
+            <span>{limitText(t, run.limit, locale)}</span>
           </div>
         ) : null}
 
@@ -274,7 +274,7 @@ export const ScenarioRun = ({
                     data-row={row.key}
                   >
                     <span className={m.noteWho}>{t.scenarios.run.panelSaid}</span>
-                    <span className={m.noteText}>{moveText(t, move)}</span>
+                    <span className={m.noteText}>{moveText(t, move, locale)}</span>
                   </div>
                 )
               }

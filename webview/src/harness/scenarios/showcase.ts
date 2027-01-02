@@ -812,14 +812,14 @@ export const scenariosShowcase: Scenario[] = [
 
 /** Past conversations, answered by the harness when the history screen asks for them (see player.ts). */
 export const SHOWCASE_HISTORY = [
-  { id: 'h-1', title: 'Apple Pay in the checkout sheet', updatedAt: Date.now() - 12 * 60_000, messages: 64, titleSource: 'llm' as const },
-  { id: 'h-2', title: 'Refund webhooks retry storm', updatedAt: Date.now() - 3 * 3600_000, messages: 41, titleSource: 'llm' as const },
-  { id: 'h-3', title: 'Design tokens for the summary card', updatedAt: Date.now() - 27 * 3600_000, messages: 18, titleSource: 'llm' as const },
-  { id: 'h-4', title: 'Why the Adyen sandbox rejects our 3DS challenge', updatedAt: Date.now() - 2 * 24 * 3600_000, messages: 96, titleSource: 'llm' as const },
-  { id: 'h-5', title: 'Split the checkout bundle - 180KB off the first paint', updatedAt: Date.now() - 3 * 24 * 3600_000, messages: 52, titleSource: 'llm' as const },
-  { id: 'h-6', title: 'Postgres deadlock on concurrent refunds', updatedAt: Date.now() - 5 * 24 * 3600_000, messages: 73, titleSource: 'llm' as const },
-  { id: 'h-7', title: 'Move the e2e suite onto the sharded runner', updatedAt: Date.now() - 6 * 24 * 3600_000, messages: 29, titleSource: 'llm' as const },
-  { id: 'h-8', title: 'ADR: one registry for every payment provider', updatedAt: Date.now() - 9 * 24 * 3600_000, messages: 110, titleSource: 'llm' as const },
-  { id: 'h-9', title: 'Idempotency keys on the intent endpoint', updatedAt: Date.now() - 11 * 24 * 3600_000, messages: 47, titleSource: 'llm' as const },
-  { id: 'h-10', title: 'The sheet flickers on iOS when the keyboard opens', updatedAt: Date.now() - 14 * 24 * 3600_000, messages: 35, titleSource: 'heuristic' as const },
+  { id: '5e0c81d4-3b7a-4f62-9c15-d20a7be64f13', title: 'Apple Pay in the checkout sheet', updatedAt: Date.now() - 12 * 60_000, messages: 64, titleSource: 'llm' as const },
+  { id: 'b27f4a90-61de-4c38-8a04-7e51c9f3d268', title: 'Refund webhooks retry storm', updatedAt: Date.now() - 3 * 3600_000, messages: 41, titleSource: 'llm' as const },
+  { id: '0d93e6b7-f245-4a1c-b8e9-34c6075ad1f2', title: 'Design tokens for the summary card', updatedAt: Date.now() - 27 * 3600_000, messages: 18, titleSource: 'llm' as const },
+  { id: 'c81a25fe-907c-4d53-a6b2-f04e8d71396a', title: 'Why the Adyen sandbox rejects our 3DS challenge', updatedAt: Date.now() - 2 * 24 * 3600_000, messages: 96, titleSource: 'llm' as const },
+  { id: '3fb6d072-1ce8-4975-8d3f-a95b62e01c47', title: 'Split the checkout bundle - 180KB off the first paint', updatedAt: Date.now() - 3 * 24 * 3600_000, messages: 52, titleSource: 'llm' as const },
+  { id: 'e4701c3d-82b9-4e06-97fa-1d6c50b8a32e', title: 'Postgres deadlock on concurrent refunds', updatedAt: Date.now() - 5 * 24 * 3600_000, messages: 73, titleSource: 'llm' as const },
+  { id: '96a8f51b-d03e-47c2-b174-c82e39f605da', title: 'Move the e2e suite onto the sharded runner', updatedAt: Date.now() - 6 * 24 * 3600_000, messages: 29, titleSource: 'llm' as const },
+  { id: '7c25b9e0-4a6f-4183-a5d8-06f7e1943cb5', title: 'ADR: one registry for every payment provider', updatedAt: Date.now() - 9 * 24 * 3600_000, messages: 110, titleSource: 'llm' as const },
+  { id: 'a16e3d48-5f90-4b27-8ec3-9b04d2f7615c', title: 'Idempotency keys on the intent endpoint', updatedAt: Date.now() - 11 * 24 * 3600_000, messages: 47, titleSource: 'llm' as const },
+  { id: '28d7c0f6-be13-4a95-b46d-51e8a3097cf2', title: 'The sheet flickers on iOS when the keyboard opens', updatedAt: Date.now() - 14 * 24 * 3600_000, messages: 35, titleSource: 'heuristic' as const },
 ]

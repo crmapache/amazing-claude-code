@@ -1,9 +1,9 @@
 package io.github.crmapache.amazingclaudecode.scenario
 
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -233,10 +233,10 @@ internal data class RunMove(
      * under the main thread's name and knows nothing of [RunNote.move]. A screen that knows the move chooses its
      * own words, in its own language (see scenarios/moves.ts).
      */
-    fun inEnglish(): String {
+    fun inEnglish(now: Long = System.currentTimeMillis()): String {
         val origin = from.ifBlank { "the Claude Code sign-in" }
         val target = to.ifBlank { "the Claude Code sign-in" }
-        val clock = if (until > 0) LocalTime.ofInstant(Instant.ofEpochMilli(until), ZoneId.systemDefault()).format(CLOCK) else ""
+        val clock = if (until > 0) clockOf(until, now) else ""
         val waiting = if (clock.isEmpty()) "The run waits." else "The run waits and goes on by itself at $clock."
         val ranOut = WINDOW_NAMES[window]?.let { "The $it limit" } ?: "The usage limit"
 
@@ -255,6 +255,16 @@ internal data class RunMove(
         const val CHOICE = "choice"
 
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+        private val CLOCK_ON_DAY = DateTimeFormatter.ofPattern("HH:mm 'on' MMMM d", Locale.ENGLISH)
+
+        /** With its day unless that is today's, because a weekly limit is waited out for days. */
+        private fun clockOf(until: Long, now: Long): String {
+            val zone = ZoneId.systemDefault()
+            val end = Instant.ofEpochMilli(until).atZone(zone)
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+
+            return end.format(if (end.toLocalDate() == today) CLOCK else CLOCK_ON_DAY)
+        }
 
         /** The windows by the names the panel's English uses for them (see limitWindowName in feed/usage.ts). */
         private val WINDOW_NAMES = mapOf(
