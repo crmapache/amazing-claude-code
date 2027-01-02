@@ -331,6 +331,14 @@ describe('looking for a message in the list', () => {
     expect(cut('한글 테스트', '테스')).toEqual(['테스'])
     expect(wordsIn('한글 테스트', '하')).toBeUndefined()
   })
+
+  /** A file attached on macOS may come with the syllables of its name taken apart already. */
+  it('finds a Korean file name that arrived as separate letters', () => {
+    const file = '@docs/보고서.md'.normalize('NFD')
+    for (const said of [file, `open ${file}`]) {
+      expect(cut(promptExcerpt(unloadedPrompt(['u1', said])).text, '보고')).toEqual(['보고'])
+    }
+  })
 })
 
 /** What the chevron over the dots stands for: with every message above in its own dot it would lead to none. */
@@ -577,7 +585,9 @@ describe('the messages above the feed', () => {
 
     it('do not come back after a clear with a mark put over the feed later', () => {
       const event = { type: 'conversation_reset', new_conversation_id: 'c2' } as unknown as AgentEvent
-      expect(uuids(feed([{ kind: 'agent', event }, lost], reopened))).toEqual([])
+      const cleared = feed([{ kind: 'agent', event }, lost], reopened)
+      expect(uuids(cleared)).toEqual([])
+      expect(promptsBefore(cleared)).toBeUndefined()
     })
 
     /** A new array would draw the whole timeline again on every piece of an answer being printed. */

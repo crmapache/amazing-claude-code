@@ -173,8 +173,9 @@ export const ConversationTimeline = memo(
     const step = (by: number) => {
       still()
       follow()
-      // The same way again while its page is on its way: that walk is already being made.
-      if (by < 0 && wait.current) return
+      // The same way again while its page is on its way: that walk is already being made. A message being looked for
+      // is another way, and this step calls it off.
+      if (by < 0 && wait.current && !('uuid' in wait.current)) return
 
       // A turn long enough fills the whole opening page with its answers, and leaves no prompt to walk from.
       const from = Math.max(current(), 0)
@@ -245,7 +246,10 @@ export const ConversationTimeline = memo(
     // With nothing loaded this is the last hollow dot: what the strip stands around, and not a message being read.
     const active = lead + (place?.active ?? 0)
     const capacity = timelineCapacity((place?.height ?? 0) - EDGE_PX * 2, ROW_PX, count, nameless)
-    const picked = around === undefined ? -1 : dots.findIndex(({ name }) => name === around)
+    // A message picked in the list may have its dot far up the strip: until its pages are here, the dots stand around
+    // it, or there would be nothing on screen to answer the pick.
+    const centre = around ?? waiting
+    const picked = centre === undefined ? -1 : dots.findIndex(({ name }) => name === centre)
     const { start, end } = timelineWindow(count, capacity, picked < 0 ? active : picked)
     // With every dot in its place from the start a page that arrives moves none of them, so the first one goes by a
     // name that stays when its message is loaded. A page that may put a nameless one among them moves every place.
@@ -270,10 +274,12 @@ export const ConversationTimeline = memo(
     const drawn = shown && place !== undefined && capacity > 0 && (count > 0 || leadsAbove)
 
     // Gone from the screen - cleared, switched off - the list can be neither left nor escaped from: open still, it
-    // would come back with the next message, under nobody's pointer.
+    // would come back with the next message, under nobody's pointer. Nor is there a list of no messages: a rewind made
+    // on the phone may leave none that is known, with the chevron still standing.
+    const listable = drawn && count > 0
     useEffect(() => {
-      if (!drawn) rest()
-    }, [drawn, rest])
+      if (!listable) rest()
+    }, [listable, rest])
 
     // What was looked for belongs to the list that was open.
     useEffect(() => {

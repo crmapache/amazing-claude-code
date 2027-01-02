@@ -1661,7 +1661,8 @@ const applyAgentEvent = (
         pins: [],
         savedPins: [],
         pinsKnown: true,
-        // And so are the ones still on disk: a mark put over this feed later would bring their dots back.
+        // And so are the ones still on disk: a mark put over this feed later would bring their dots and their count back.
+        promptsAbove: undefined,
         unloadedPrompts: NO_UNLOADED,
         items: [
           { id: `cleared-${state.seq}`, kind: 'checkpoint', chip: 'CLEAR', target: '', targetKey: 'cleared' },

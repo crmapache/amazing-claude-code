@@ -366,7 +366,7 @@ export const promptExcerpt = (item: Pick<UserItem, 'tokens' | 'quotes'>): Prompt
   }
 
   if (!said && attachments.length > 0) {
-    return { text: chipLabel(attachments[0]), attachment: attachments[0].kind, more: attachments.length - 1 }
+    return { text: oneLine(chipLabel(attachments[0])), attachment: attachments[0].kind, more: attachments.length - 1 }
   }
 
   return { text: oneLine(said ? text : item.quotes.join(' ')) }
@@ -436,7 +436,11 @@ const joined = (spans: [number, number][]): [number, number][] =>
       return kept
     }, [])
 
+/**
+ * Composed as well: a file's name from macOS may come with its Korean syllables taken apart, and wordsIn, which folds
+ * one character at a time, would never find them.
+ */
 const oneLine = (text: string): string => {
-  const line = text.replace(/\s+/g, ' ').trim()
+  const line = text.normalize('NFC').replace(/\s+/g, ' ').trim()
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS)}…` : line
 }
