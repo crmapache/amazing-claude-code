@@ -44,6 +44,8 @@ internal class ClaudeSessions(
     private val onTurnEnded: (sessionId: String) -> Unit = {},
     /** The turn started on its own, without a send from the panel; see ClaudeSession.onTurnStarted. */
     private val onTurnStarted: (sessionId: String) -> Unit = {},
+    /** A new conversation in the tab has just received its identifier; see ClaudeSession.onConversationBorn. */
+    private val onConversationBorn: (sessionId: String) -> Unit = {},
     /**
      * Which of Claude Code's settings layers this project loads - see SettingSources.
      *
@@ -1430,6 +1432,9 @@ internal class ClaudeSessions(
             onRenamed = { title -> onRenamed(sessionId, title) },
             onTurnEnded = { if (current()) onTurnEnded(sessionId) },
             onTurnStarted = { if (current()) onTurnStarted(sessionId) },
+            // Only from the conversation the tab still holds: one replaced by a move to another account says
+            // nothing about what the tab holds now.
+            onConversationBorn = { if (current()) onConversationBorn(sessionId) },
             settingSources = settingSources,
             onAccountOutranked = { names -> onAccountOutranked(sessionId, names) },
             onProcessStarted = {
