@@ -1,18 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../protocol'
-import { promptsBefore, reducePanel } from './build'
+import { promptsBefore, reducePanel, unloadedBefore } from './build'
 import { initialPanelState, type PanelAction, type PanelState } from './panelState'
 import {
   activePrompt,
   chevronStep,
   countPrompts,
   landing,
+  namelessAbove,
   promptExcerpt,
   samePrompts,
+  sought,
   timelineCapacity,
+  timelineDots,
+  timelineLines,
   timelinePrompts,
   timelineWindow,
   turnWheel,
+  unloadedPrompt,
+  wordsIn,
   type WheelTurn,
 } from './timeline'
 import type { Chip, TextItem, UserItem, UserToken } from './types'
@@ -232,6 +238,123 @@ describe('a walk past the loaded part', () => {
   })
 })
 
+describe('a message still on disk', () => {
+  const unloaded = [unloadedPrompt(['u1', 'first']), unloadedPrompt(['u2', 'second'])]
+  const prompts = timelinePrompts([sent('i1', { uuid: 'u3' }), sent('i2')], ['i2'])
+
+  /** A loaded one keeps that name: a line picked out in the list is the same line once its page is here. */
+  it('has a dot over the loaded ones, by the name the transcript keeps it under', () => {
+    expect(timelineDots(unloaded, prompts, 2).map(({ name, loaded, pinned }) => [name, loaded, pinned])).toEqual([
+      ['u1', false, false],
+      ['u2', false, false],
+      ['u3', true, false],
+      ['i2', true, true],
+    ])
+  })
+
+  /** The third was not named - it had no words to show - and is counted all the same: the numbers step over it. */
+  it('is numbered by the IDE, and the loaded ones go on from the count', () => {
+    const numbers = (above: number | undefined, ...named: [string, string, number?][]) =>
+      timelineDots(named.map(unloadedPrompt), prompts, above).map(({ number }) => number)
+
+    expect(numbers(4, ['u1', '', 1], ['u2', '', 2], ['u4', '', 4])).toEqual([1, 2, 4, 5, 6])
+    expect(numbers(undefined, ['u1', ''], ['u2', ''])).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  /** A message the IDE did not count took one off the count as it was loaded: 4 and 4 would stand side by side. */
+  it('never shares its number with a loaded one', () => {
+    const named = [unloadedPrompt(['u3', '', 3]), unloadedPrompt(['u4', '', 4])]
+    expect(timelineDots(named, prompts, 3).map(({ number }) => number)).toEqual([3, 4, 5, 6])
+  })
+
+  /** The words arrive as the string the transcript keeps, and are drawn as the message itself will be. */
+  it('is read like a message out of the history', () => {
+    expect(promptExcerpt(unloadedPrompt(['u1', '[Image #1] @src/feed/build.ts']))).toMatchObject({ attachment: 'img', more: 1 })
+    expect(promptExcerpt(unloadedPrompt(['u1', 'look at @src/feed/build.ts']))).toEqual({ text: 'look at build.ts' })
+  })
+
+  it('is gone to once it is loaded, be it with the last page allowed', () => {
+    expect(sought(prompts, unloaded, { uuid: 'u3', pages: 1, answered: 0 }, 1)).toBe(0)
+    expect(sought(prompts, unloaded, { uuid: 'u3', pages: 40, answered: 5 }, 5)).toBe(0)
+  })
+
+  it('is asked for page after page while it is above, but not without end', () => {
+    expect(sought(prompts, unloaded, { uuid: 'u1', pages: 1, answered: 0 }, 1)).toBe('more')
+    expect(sought(prompts, unloaded, { uuid: 'u1', pages: 40, answered: 39 }, 40)).toBe('stop')
+  })
+
+  /** The IDE has said nothing for as long as one waits for it (see useEarlierPages): it will not say more to a repeat. */
+  it('is given up when a request ends with no answer', () => {
+    expect(sought(prompts, unloaded, { uuid: 'u1', pages: 3, answered: 2 }, 2)).toBe('stop')
+  })
+
+  /** Rewound away, cleared, or never drawn at all: no page further up holds it. */
+  it('is not looked for once it is in neither place', () => {
+    expect(sought(prompts, unloaded, { uuid: 'gone', pages: 1, answered: 0 }, 1)).toBe('stop')
+    expect(sought(prompts, [], { uuid: 'u1', pages: 1, answered: 0 }, 1)).toBe('stop')
+  })
+})
+
+describe('looking for a message in the list', () => {
+  const cut = (text: string, query: string) => wordsIn(text, query)?.map(([start, end]) => text.slice(start, end))
+
+  it('keeps every message while nothing is typed, and paints nothing', () => {
+    const excerpts = [{ text: 'first' }, { text: 'second' }]
+    expect(timelineLines(excerpts, '  ').map(({ index, spans }) => [index, spans])).toEqual([[0, []], [1, []]])
+  })
+
+  it('keeps the ones that hold every word, each at its place among the dots', () => {
+    const excerpts = [{ text: 'the fiscal printer' }, { text: 'the tax' }, { text: 'a printer, fiscal or not' }]
+    expect(timelineLines(excerpts, 'printer fiscal').map(({ index }) => index)).toEqual([0, 2])
+  })
+
+  it('finds a word by any part of it, everywhere it stands', () => {
+    expect(cut('Print the printer', 'rint')).toEqual(['rint', 'rint'])
+  })
+
+  /** Folded, the text is not as long as it was: a mark written on its own goes. */
+  it('looks past case and accents, and cuts the text where the word is', () => {
+    expect(cut('¿Qué pasó con la IMPRESIÓN?', 'impresion que')).toEqual(['Qué', 'IMPRESIÓN'])
+    expect(cut('İstanbul, cafe\u0301 now', 'cafe')).toEqual(['cafe\u0301'])
+    expect(cut('всё ещё', 'все')).toEqual(['всё'])
+  })
+
+  it('paints words that share a part of the text as one stretch', () => {
+    expect(cut('printer', 'print printer')).toEqual(['printer'])
+    expect(cut('the printer', 'print inter')).toEqual(['printer'])
+    expect(cut('print out', 'out print')).toEqual(['print', 'out'])
+  })
+
+  /** Folding takes a syllable apart into its letters, and half of one is not a word somebody looked for. */
+  it('takes a Korean syllable whole', () => {
+    expect(cut('한글 테스트', '한')).toEqual(['한'])
+    expect(cut('한글 테스트', '테스')).toEqual(['테스'])
+    expect(wordsIn('한글 테스트', '하')).toBeUndefined()
+  })
+
+  /** A file attached on macOS may come with the syllables of its name taken apart already. */
+  it('finds a Korean file name that arrived as separate letters', () => {
+    const file = '@docs/보고서.md'.normalize('NFD')
+    for (const said of [file, `open ${file}`]) {
+      expect(cut(promptExcerpt(unloadedPrompt(['u1', said])).text, '보고')).toEqual(['보고'])
+    }
+  })
+})
+
+/** What the chevron over the dots stands for: with every message above in its own dot it would lead to none. */
+describe('messages above the dots that nobody named', () => {
+  it('are there when more were counted than named, or nobody counted', () => {
+    expect(namelessAbove(true, 5, 4)).toBe(true)
+    expect(namelessAbove(true, undefined, 4)).toBe(true)
+  })
+
+  it('are not when every one has its dot, or the beginning is loaded', () => {
+    expect(namelessAbove(true, 4, 4)).toBe(false)
+    expect(namelessAbove(true, 3, 4)).toBe(false)
+    expect(namelessAbove(false, 0, 0)).toBe(false)
+  })
+})
+
 describe('the wheel over the timeline', () => {
   /** The steps a run of events makes, each given as its delta and its moment. */
   const turned = (...events: [delta: number, at: number][]): number[] => {
@@ -397,6 +520,80 @@ describe('the messages above the feed', () => {
   it('are none after a clear', () => {
     const event = { type: 'conversation_reset', new_conversation_id: 'c2' } as unknown as AgentEvent
     expect(promptsBefore(feed([{ kind: 'agent', event }], opened))).toBe(0)
+  })
+
+  describe('by name', () => {
+    const named = (...uuids: string[]) => uuids.map((uuid): [string, string] => [uuid, `about ${uuid}`])
+    const uuids = (state: PanelState) => unloadedBefore(state).map((prompt) => prompt.uuid)
+    const lost: PanelAction = { kind: 'checkpoint', chip: 'EARLIER', target: '', targetKey: 'notKept' }
+
+    /** Five prompts, the last one loaded. */
+    const end: PanelAction = {
+      kind: 'replayFinished',
+      cursor: 'u5',
+      promptsAbove: 4,
+      unloadedPrompts: named('u1', 'u2', 'u3', 'u4'),
+    }
+    const reopened = feed([replayed('u5'), end])
+
+    it('are what the end of the replay names, in words the summary can draw', () => {
+      expect(uuids(reopened)).toEqual(['u1', 'u2', 'u3', 'u4'])
+      expect(promptExcerpt(unloadedBefore(reopened)[0]!)).toEqual({ text: 'about u1' })
+    })
+
+    it('are unknown when the replay itself has lost its beginning', () => {
+      expect(uuids(feed([lost, replayed('u5'), end]))).toEqual([])
+    })
+
+    it('are left alone by an end that names no boundary', () => {
+      expect(uuids(feed([replayed('u6'), { kind: 'replayFinished' }], reopened))).toEqual(['u1', 'u2', 'u3', 'u4'])
+    })
+
+    /** u4 is one the IDE took for the person's and the feed does not draw: loaded or not, it has no row to go to. */
+    it('go with the page that brings them, and with what the page did not draw', () => {
+      const page: PanelAction = { kind: 'historyPage', before: 'u5', cursor: 'u3', entries: [asked('u3')] }
+      expect(uuids(feed([page], reopened))).toEqual(['u1', 'u2'])
+    })
+
+    it('stay under a page with none of them, and under one that was not applied', () => {
+      const answer = { type: 'assistant', uuid: 'a4', message: { content: [{ type: 'text', text: 'Done' }] } } as AgentEvent
+      const empty = feed([{ kind: 'historyPage', before: 'u5', cursor: 'a4', entries: [answer] }], reopened)
+      expect(unloadedBefore(empty)).toBe(unloadedBefore(reopened))
+
+      const stale = feed([{ kind: 'historyPage', before: 'u404', cursor: 'u2', entries: [asked('u2')] }], reopened)
+      expect(unloadedBefore(stale)).toBe(unloadedBefore(reopened))
+    })
+
+    it('are none at the beginning, whatever was named and never came', () => {
+      expect(uuids(feed([{ kind: 'historyPage', before: 'u5', entries: [asked('u4')] }], reopened))).toEqual([])
+    })
+
+    it('are cut by a rewind to one of them, and gone after a rewind above them all', () => {
+      expect(uuids(feed([{ kind: 'rewound', uuid: 'u3', all: true }], reopened))).toEqual(['u1', 'u2'])
+      expect(uuids(feed([{ kind: 'rewound', uuid: 'u0', all: true }], reopened))).toEqual([])
+      expect(uuids(feed([{ kind: 'rewound', uuid: 'u5' }], reopened))).toEqual(['u1', 'u2', 'u3', 'u4'])
+    })
+
+    /** What was cut at is the third of the conversation: two are left, wherever the feed begins. */
+    it('are counted on after a rewind to one that has a number', () => {
+      const numbered: PanelAction = { ...end, unloadedPrompts: [['u1', '', 1], ['u3', '', 3], ['u4', '', 4]] }
+      const state = feed([replayed('u5'), numbered])
+
+      expect(promptsBefore(feed([{ kind: 'rewound', uuid: 'u3', all: true }], state))).toBe(2)
+      expect(promptsBefore(feed([{ kind: 'rewound', uuid: 'u0', all: true }], state))).toBeUndefined()
+    })
+
+    it('do not come back after a clear with a mark put over the feed later', () => {
+      const event = { type: 'conversation_reset', new_conversation_id: 'c2' } as unknown as AgentEvent
+      const cleared = feed([{ kind: 'agent', event }, lost], reopened)
+      expect(uuids(cleared)).toEqual([])
+      expect(promptsBefore(cleared)).toBeUndefined()
+    })
+
+    /** A new array would draw the whole timeline again on every piece of an answer being printed. */
+    it('are the same array for as long as there are none', () => {
+      expect(unloadedBefore(initialPanelState)).toBe(unloadedBefore(feed([typed('u1')])))
+    })
   })
 
   it('outlive a rewind within what is loaded, and not one above it', () => {

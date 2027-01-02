@@ -4,7 +4,7 @@ import { isAtBottom } from '../feed/place'
 import { READING_LINE, activePrompt, samePrompts, timelinePrompts, type TimelinePrompt } from '../feed/timeline'
 import type { FeedItem } from '../feed/types'
 
-/** How long the pointer rests on the timeline before the summary opens. */
+/** How long the pointer rests on the timeline before the list opens. */
 const OPEN_MS = 500
 
 /**
@@ -195,33 +195,52 @@ const rowsOf = (element: HTMLElement, prompts: readonly TimelinePrompt[]): (HTML
   return prompts.map((prompt) => byId.get(prompt.item.id))
 }
 
+/** What is picked out on the timeline, and by what: a dot under the pointer, a line of the list, or the keys. */
+export interface TimelineHot {
+  /** A dot's name - or a chevron, by the way it leads. */
+  name: string
+  by: 'rail' | 'list' | 'keys'
+}
+
 export interface TimelineHover {
   /** The timeline's own element: the pointer anywhere else has left it. */
   box: RefObject<HTMLElement | null>
-  /** The prompt under the pointer, on the rail or in the summary - or the chevron, by the way it leads. */
-  hot: string | undefined
-  /** Whether the summary is open. */
-  open: boolean
+  hot: TimelineHot | undefined
   /**
-   * Puts the hover out until the pointer genuinely moves again - but for a chevron's, which stays under the pointer
-   * while the prompts move. An open summary stays, a closed one does not open.
+   * The message last picked out on the list, for the dots to stand around. Held while the pointer is over the dots:
+   * going back to the message being read, they would slide away from under it.
+   */
+  around: string | undefined
+  /** Whether the list is open. */
+  open: boolean
+  /** Picks a message out by the keys, or nothing. */
+  point: (name: string | undefined) => void
+  /** The dots stand around the message being read again: the conversation is being walked, and it moves with the walk. */
+  follow: () => void
+  /**
+   * Puts the pointer's hover over a dot out until it genuinely moves again. A chevron's stays, under the pointer
+   * while the dots move, and so does what is picked out on the list; a closed list does not open.
    */
   still: () => void
-  /** The same, and the summary away with it. */
+  /** The list has been scrolled by hand, and the line that came under the resting pointer is the one it is on now. */
+  stir: () => void
+  /** Everything put out, and the list away with it. */
   rest: () => void
+  /** The same, unless somebody is writing in the list's field: the hand on the keyboard has no pointer to keep there. */
+  leave: () => void
   onPointerMove: (event: PointerEvent) => void
 }
 
 /**
- * The hover over the timeline, and the summary it opens after a while.
+ * The hover over the timeline, and the list it opens after a while.
  *
- * Held in state and fed by the pointer's movement rather than left to `:hover`: the rail and the summary light
- * the same prompt at once, and content sliding under a pointer that stands still must neither light up nor reopen
- * what a click has just put away. The browser reports such a slide as a move too, to the very same point - hence
- * the comparison.
+ * Held in state and fed by the pointer's movement rather than left to `:hover`: the dot and the line of a message
+ * light at once, and content sliding under a pointer that stands still must neither light up nor reopen what a click
+ * has just put away. The browser reports such a slide as a move too, to the very same point - hence the comparison.
  */
 export const useTimelineHover = (): TimelineHover => {
-  const [hot, setHot] = useState<string | undefined>(undefined)
+  const [hot, setHot] = useState<TimelineHot | undefined>(undefined)
+  const [around, setAround] = useState<string | undefined>(undefined)
   const [open, setOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const last = useRef({ x: -1, y: -1 })
@@ -230,40 +249,59 @@ export const useTimelineHover = (): TimelineHover => {
   const still = useCallback(() => {
     window.clearTimeout(timer.current)
     timer.current = undefined
-    setHot((before) => (before === '-1' || before === '1' ? before : undefined))
+    setHot((before) => (before?.by === 'rail' && before.name !== '-1' && before.name !== '1' ? undefined : before))
+  }, [])
+
+  const stir = useCallback(() => {
+    last.current = { x: -1, y: -1 }
   }, [])
 
   const rest = useCallback(() => {
     still()
     setHot(undefined)
+    setAround(undefined)
     setOpen(false)
   }, [still])
 
+  const leave = useCallback(() => {
+    if (!isWrittenIn(box.current)) rest()
+  }, [rest])
+
+  const point = useCallback((name: string | undefined) => {
+    setHot(name === undefined ? undefined : { name, by: 'keys' })
+    setAround(name)
+  }, [])
+
+  const follow = useCallback(() => setAround(undefined), [])
+
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  // The line for the chevron goes away under the very press that reaches the first prompt, and the browser never
-  // reports the pointer leaving an element that is gone: the summary would stay over the feed for good.
+  // A line goes away under the very press that reaches it - the one for the messages above, at the first of them -
+  // and the browser never reports the pointer leaving an element that is gone: the list would stay for good.
   useEffect(() => {
     if (!open) return undefined
 
     const onMove = (event: globalThis.PointerEvent) => {
       if (event.clientX === last.current.x && event.clientY === last.current.y) return
-      if (!(event.target instanceof Node && box.current?.contains(event.target))) rest()
+      if (!(event.target instanceof Node && box.current?.contains(event.target))) leave()
     }
     document.addEventListener('pointermove', onMove)
 
     return () => document.removeEventListener('pointermove', onMove)
-  }, [open, rest])
+  }, [open, leave])
 
   const onPointerMove = useCallback((event: PointerEvent) => {
     if (event.clientX === last.current.x && event.clientY === last.current.y) return
     last.current = { x: event.clientX, y: event.clientY }
 
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
-    if (!row) return
+    const name = row?.dataset.prompt ?? row?.dataset.step
+    if (!row || name === undefined) return
 
-    setHot(row.dataset.prompt ?? row.dataset.step)
-    // Not from a chevron: it is pressed again and again, and the summary would open under the hand in between. That
+    const by = row.dataset.line === undefined ? 'rail' : 'list'
+    setHot((before) => (before?.name === name && before.by === by ? before : { name, by }))
+    if (by === 'list' && row.dataset.prompt !== undefined) setAround(row.dataset.prompt)
+    // Not from a chevron: it is pressed again and again, and the list would open under the hand in between. That
     // goes for a dot passed over on the way to it, whose wait is still running.
     if (row.dataset.prompt === undefined) {
       window.clearTimeout(timer.current)
@@ -273,5 +311,12 @@ export const useTimelineHover = (): TimelineHover => {
     timer.current ??= window.setTimeout(() => setOpen(true), OPEN_MS)
   }, [])
 
-  return { box, hot, open, still, rest, onPointerMove }
+  return { box, hot, around, open, point, follow, still, stir, rest, leave, onPointerMove }
 }
+
+/**
+ * Whether somebody is writing in a field inside this element. Not when the page itself has lost the keyboard: the
+ * field keeps its place in it while the person is already in the editor.
+ */
+export const isWrittenIn = (element: HTMLElement | null): boolean =>
+  document.hasFocus() && document.activeElement instanceof HTMLInputElement && !!element?.contains(document.activeElement)

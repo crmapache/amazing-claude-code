@@ -19,7 +19,7 @@ import { PIN_LIMIT, isPinned, pinnedRows, type SavedPin } from '../feed/pins'
 import { isAtBottom, placeShift, rowAtEdge, type FeedMemory } from '../feed/place'
 import { matchSpans } from '../feed/searchText'
 import { agentsWaiting, askerOf } from '../feed/streamStatus'
-import { READING_LINE } from '../feed/timeline'
+import { NO_UNLOADED, READING_LINE, type UnloadedPrompt } from '../feed/timeline'
 import { mathVersion, subscribeMath } from '../math'
 import type { PaintedTerm } from '../protocol'
 import type { FeedItem, FeedRowItem, ToolItem, UserItem } from '../feed/types'
@@ -239,12 +239,20 @@ interface FeedProps {
   timeline?: boolean
   /** The panel's keys that walk the conversation - see FeedNavigation. */
   navigation?: Ref<FeedNavigation>
+  /** One page and no more - what the timeline asks by when it is after a message it knows (see useEarlierPages). */
+  onLoadPage?: () => void
   /** A page asked for with [onLoadEarlier] is on its way. */
   loadingEarlier?: boolean
   /** The timeline has taken the feed somewhere: a jump of another kind still under way is off. */
   onNavigate?: () => void
+  /** The panel's own search, over this conversation and with these words (see ConversationTimeline). */
+  onSearch?: (query: string) => void
+  /** The keyboard back to the message field, from a field in the feed that is gone. */
+  onReturnToInput?: () => void
   /** How many of the person's messages stand above the first loaded one - see promptsBefore in feed/build. */
   promptsBefore?: number
+  /** Those of them the IDE named, for the timeline to stand their dots - see unloadedBefore in feed/build. */
+  unloadedPrompts?: readonly UnloadedPrompt[]
   /**
    * When the IDE carries this conversation on by itself after a limit - see PanelState.carryOn. Drawn as the
    * last row of the feed, with [onCancelCarryOn] as the way to say no.
@@ -261,6 +269,8 @@ export interface FeedNavigation {
   /** The first message that is loaded. */
   first: () => void
   bottom: () => void
+  /** A jump that has to wait for its page is about to begin: whatever the timeline was waiting for is off. */
+  giveUp: () => void
 }
 
 export const Feed = ({
@@ -299,9 +309,13 @@ export const Feed = ({
   onActions,
   timeline,
   navigation,
+  onLoadPage,
   loadingEarlier = false,
   onNavigate,
+  onSearch,
+  onReturnToInput,
   promptsBefore,
+  unloadedPrompts = NO_UNLOADED,
   carryOn,
   onCancelCarryOn,
 }: FeedProps) => {
@@ -935,6 +949,7 @@ export const Feed = ({
     step: (by) => timelineRef.current?.step(by),
     first: () => timelineRef.current?.first(),
     bottom: jumpToBottom,
+    giveUp: () => timelineRef.current?.giveUp(),
   }))
 
   /**
@@ -1096,10 +1111,16 @@ export const Feed = ({
           scroll={timelineScroll}
           prompts={prompts}
           before={promptsBefore}
+          unloaded={unloadedPrompts}
           midway={beginsMidway(items)}
           pinsHeight={pinsHeight}
           onLoadEarlier={onLoadEarlier}
+          onLoadPage={onLoadPage}
           loading={loadingEarlier}
+          earlierPages={earlierPages ?? 0}
+          onNavigate={onNavigate}
+          onSearch={onSearch}
+          onReturnToInput={onReturnToInput}
         />
       ) : null}
 

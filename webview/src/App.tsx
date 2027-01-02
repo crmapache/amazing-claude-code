@@ -127,7 +127,16 @@ import composer from './components/composer.module.css'
 import s from './components/shell.module.css'
 import { askReply, EMPTY_ASK_DRAFT, type AskDraft } from './feed/askDraft'
 import { bashCommand, shellText, type ShellRun } from './feed/bash'
-import { contextOf, initialPanelState, promptsBefore, reducePanel, replayBoundary, type PanelAction, type PanelState } from './feed/build'
+import {
+  contextOf,
+  initialPanelState,
+  promptsBefore,
+  reducePanel,
+  replayBoundary,
+  unloadedBefore,
+  type PanelAction,
+  type PanelState,
+} from './feed/build'
 import { initialPanels, reducePanels, type Panels, type PanelsAction, type TimedAction } from './feed/panels'
 import { deferFollowUpForCompact } from './feed/compact'
 import { editDeclines } from './feed/suggestion'
@@ -924,6 +933,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
   const [loginProblem, setLoginProblem] = useState<'no-drawer' | 'no-terminal' | ''>('')
   /** Grows whenever the input field has to be given the focus back: after a link from the editor, say. */
   const [focusToken, setFocusToken] = useState(0)
+  const returnToInput = useCallback(() => setFocusToken((current) => current + 1), [])
   /** Grows with every press of the panel's queue key - the field presses Queue on it (see Composer). */
   const [queueToken, setQueueToken] = useState(0)
   /**
@@ -3078,7 +3088,12 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
 
             feed({
               session: message.sessionId,
-              action: { kind: 'replayFinished', cursor: replayBoundary(message), promptsAbove: message.promptsAbove },
+              action: {
+                kind: 'replayFinished',
+                cursor: replayBoundary(message),
+                promptsAbove: message.promptsAbove,
+                unloadedPrompts: message.unloadedPrompts,
+              },
             })
             break
           }
@@ -4322,6 +4337,8 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    */
   const sendAnswers = useCallback(
     (itemId: string, answers: { question: string; answer: string }[]) => {
+      // The answer goes under the feed, as a message does (see submit).
+      feedNavigation.current?.giveUp()
       // Marked answered either way - otherwise a card without a single question (from an empty or broken
       // tool call, say) cannot be closed at all: there is nothing to send, and the button would then do
       // nothing forever.
@@ -4781,7 +4798,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
    * and this is how the rest of it arrives, a page at a time. The same hook serves the phone: what a
    * press is worth and when it is over is one behaviour, not two (see useEarlierPages).
    */
-  const { loadEarlier, loading: loadingEarlier } = useEarlierPages(panel, active, (before) =>
+  const { loadEarlier, loadPage, loading: loadingEarlier } = useEarlierPages(panel, active, (before) =>
     send({ type: 'historyPage', sessionId: active, before }),
   )
 
@@ -4846,6 +4863,12 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
   const forgetFeedFocus = useCallback(() => setFeedFocus(undefined), [])
 
   const openSearch = useCallback(() => setSearch((current) => ({ ...current, open: true })), [])
+  /** The same, over this conversation and with words typed somewhere else - in the timeline's list. */
+  const searchFor = useCallback(
+    (query: string) =>
+      setSearch((current) => ({ ...current, open: true, tab: 'chat', query: query.trim() ? query : current.query })),
+    [],
+  )
   const closeSearch = useCallback(() => setSearch((current) => ({ ...current, open: false })), [])
 
   const runAiSearch = useCallback(() => {
@@ -4877,6 +4900,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
       return
     }
 
+    feedNavigation.current?.giveUp()
     jumping.current = {
       session,
       conversationId: hit.conversationId,
@@ -4909,6 +4933,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
       if (!conversationId) return
 
       const rowIn = (items: readonly FeedItem[]) => items.find((item) => isPinnable(item) && item.uuid === uuid)?.id
+      feedNavigation.current?.giveUp()
       jumping.current = {
         session,
         conversationId,
@@ -5680,6 +5705,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
       // A name only when the remark goes as a message of its own - with pictures, below. Said as the plan's
       // answer it never becomes a message of the conversation, and there is nothing to rewind to.
       const uuid = images.length > 0 ? newMessageUuid() : undefined
+      feedNavigation.current?.giveUp()
       dispatchPanel({
         session: active,
         action: {
@@ -5743,6 +5769,9 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
     // The name the message goes into the conversation under, given on the press so the card can be rewound
     // to from its first second (see feed/rewind.ts).
     const uuid = newMessageUuid()
+    // Said at the conversation's end, and the feed stays there with it: a page the timeline is still waiting for
+    // must not take it away from the answer.
+    feedNavigation.current?.giveUp()
     dispatchPanel({
       session: active,
       action: {
@@ -6753,7 +6782,7 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
         }}
         terminalOf={(tab) => panelsRef.current[tab]?.terminal}
         onContinueInTerminal={continueInTerminal}
-        onReturnToInput={() => setFocusToken((current) => current + 1)}
+        onReturnToInput={returnToInput}
         onOpenMenu={openMenu}
         panelTabs={headerPanelTabs}
         onPickPanelTab={pickTab}
@@ -7275,9 +7304,13 @@ const Desk = memo(function Desk({ panels, dispatchPanel, active, setActive, show
               onPin={togglePinned}
               timeline={timeline}
               navigation={feedNavigation}
+              onLoadPage={loadPage}
               loadingEarlier={loadingEarlier}
               onNavigate={dropJump}
+              onSearch={searchFor}
+              onReturnToInput={returnToInput}
               promptsBefore={promptsBefore(panel)}
+              unloadedPrompts={unloadedBefore(panel)}
               carryOn={panel.carryOn}
             />
             </SaidImagesContext.Provider>

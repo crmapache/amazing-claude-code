@@ -56,6 +56,19 @@ const longConversation = (count: number): ScenarioStep[] =>
   ]).flat()
 
 /**
+ * What stands above it, as the IDE names it - the very messages the harness gives when the earlier pages are asked
+ * for, by their uuids there (see answerHistoryPage in player.ts).
+ */
+const LONG_UNLOADED: [uuid: string, text: string, number: number][] = [
+  ['h4-1', 'Where did this whole thing start?', 1],
+  ['h4-3', 'Right, I remember now.', 2],
+  ['h4-5', 'And the totals?', 3],
+  ['h1-1', 'And what did we settle on back then? (page 1)', 4],
+  ['h1-3', 'What about the discount line?', 5],
+  ['h1-5', 'Good.', 6],
+]
+
+/**
  * A refusal as a gateway actually writes one, taken from a report: its own sentence, its own shape, and
  * the API's own body quoted inside it. The CLI puts `API Error: <code>` in front and passes the rest
  * through untouched (measured against a refusing endpoint on 2.1.273) - see the `gateway-sampling`
@@ -1084,13 +1097,37 @@ export const scenariosSystem: Scenario[] = [
       // Off by default, and this scenario is about it.
       shell({ type: 'timeline', on: true }),
       ...replayed(longConversation(40)),
-      shell({ type: 'replayFinished', sessionId: SESSION, cursor: 'long-1', promptsAbove: 6 }),
+      shell({
+        type: 'replayFinished',
+        sessionId: SESSION,
+        cursor: 'long-1',
+        promptsAbove: 6,
+        unloadedPrompts: LONG_UNLOADED,
+      }),
     ]),
     checkpoint('One more message, and its answer is being printed', [
       user('And one more thing: put the totals under the table'),
       wait(600),
       ...textReply(LONG_ANSWER),
       turnResult(9000),
+    ]),
+  ]),
+
+  /**
+   * The same, opened with next to nothing of it: long answers fill the first page, and most of the person's messages
+   * are still on disk. Every one has its dot all the same, hollow, and a click brings in the pages down to it.
+   */
+  scenario('reopened-conversation', 'A reopened conversation, most of it still on disk', 'system', [
+    checkpoint('Two messages of eight are loaded', [
+      shell({ type: 'timeline', on: true }),
+      ...replayed(longConversation(2)),
+      shell({
+        type: 'replayFinished',
+        sessionId: SESSION,
+        cursor: 'long-1',
+        promptsAbove: 6,
+        unloadedPrompts: LONG_UNLOADED,
+      }),
     ]),
   ]),
 

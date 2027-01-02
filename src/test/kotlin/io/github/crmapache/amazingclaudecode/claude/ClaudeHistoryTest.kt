@@ -1211,6 +1211,76 @@ class ClaudeHistoryTest {
         assertNull(ClaudeHistory.tailOf(lines.asSequence(), before = "u10", pageSize = 2).prompts)
     }
 
+    // The timeline stands a dot for every one of them before it is loaded. One with no words to show keeps its place
+    // in the list, or the page's own messages would be taken off the end of it one short.
+    @Test
+    fun `the person's messages are named along with being counted`() {
+        val picture = """{"type":"user","uuid":"p","message":{"role":"user","content":[{"type":"image","source":{}}]}}"""
+        val lines = listOf(said("u1"), answered("a1"), picture, answered("a2"), said("u2"), answered("a3"))
+
+        val end = ClaudeHistory.tailOf(lines.asSequence(), before = null, pageSize = 2)
+
+        assertEquals(3, end.prompts)
+        assertEquals(listOf("u1", null, "u2"), end.named.map { it?.uuid })
+        // Looking into them is parsing them, and a page asked for by a boundary has no use for it.
+        assertEquals(emptyList(), ClaudeHistory.tailOf(lines.asSequence(), before = "u2", pageSize = 2).named)
+    }
+
+    @Test
+    fun `an unloaded message is one line of the person's own words`() {
+        assertEquals("fix the totals and test", ClaudeHistory.promptExcerpt("fix the totals\n\n  and test"))
+        assertEquals("why?", ClaudeHistory.promptExcerpt("> what the agent said\n> and more of it\nwhy?"))
+        // Nothing but a quote is the whole of the message, without the marks its lines are quoted by.
+        assertEquals("what the agent said and more", ClaudeHistory.promptExcerpt("> what the agent said\n> and more\n"))
+
+        val limit = ClaudeHistory.PROMPT_EXCERPT_CHARS
+        assertEquals("a".repeat(limit), ClaudeHistory.promptExcerpt("a".repeat(limit + 1)))
+        // The cut falls into the middle of an emoji, which is two chars here.
+        assertEquals("a".repeat(limit - 1), ClaudeHistory.promptExcerpt("a".repeat(limit - 1) + "\uD83D\uDE00"))
+    }
+
+    // They go to a phone too, inside a relay's frame that is measured in bytes: a Russian letter is two of them.
+    @Test
+    fun `only the unloaded messages nearest to the page travel when there are too many`() {
+        val prompts = (1..1000).map { ClaudeHistory.UnloadedPrompt("u$it", "\u0436".repeat(ClaudeHistory.PROMPT_EXCERPT_CHARS)) }
+
+        val sent = ClaudeHistory.nearest(prompts)
+
+        assertEquals("u1000", sent.last().uuid)
+        assertEquals(prompts.takeLast(sent.size), sent)
+        assertTrue(sent.sumOf { ClaudeHistory.utf8Bytes(it.uuid) + ClaudeHistory.utf8Bytes(it.text) } <= ClaudeHistory.MAX_UNLOADED_BYTES)
+        assertEquals(prompts.take(3), ClaudeHistory.nearest(prompts.take(3)))
+
+        // As many as may go still pass the journal whole: it shortens what is too heavy for it.
+        val json = ClaudeSessionHub.replayFinishedJson("s1", ClaudeHistory.Page(emptyList(), cursor = "c", unloadedPrompts = sent))
+        assertEquals(json, JournalTrim.trim(json))
+    }
+
+    // The end of a replay lies in the journal, which finds a message's own entry by the uuid written in it: under
+    // that key the messages above would answer for lines the journal never held (see replayFinishedJson).
+    @Test
+    fun `the end of a replay names the messages above it without passing for one of them`() {
+        val above = listOf(
+            ClaudeHistory.UnloadedPrompt("u1", """say "uuid":"u7" twice""", number = 1),
+            ClaudeHistory.UnloadedPrompt("u2", "/deploy staging"),
+        )
+        val page = ClaudeHistory.Page(emptyList(), cursor = "a2", promptsAbove = 3, unloadedPrompts = above)
+
+        val json = ClaudeSessionHub.replayFinishedJson("s1", page)
+
+        assertNull(ClaudeHistory.uuidOf(json))
+        assertEquals(json, JournalTrim.trim(json))
+        assertTrue(json.contains(""""unloadedPrompts":[["u1","say \"uuid\":\"u7\" twice",1],["u2","/deploy staging"]]"""))
+        assertFalse(ClaudeSessionHub.replayFinishedJson("s1", page.copy(unloadedPrompts = emptyList())).contains("unloadedPrompts"))
+
+        // A rewind to one of them: everything in the journal came after it, and all of it goes.
+        val journal = SessionJournal()
+        journal.append("""{"type":"agent","replay":true,"event":{"type":"assistant","uuid":"a2"}}""", at = 1)
+        journal.append(json, at = 2)
+        assertEquals(1L, journal.cutFrom(""""uuid":"u1""""))
+        assertEquals(0, journal.size())
+    }
+
     // Everything filed under the person's name that the feed draws no message of theirs for - see
     // addReplayedPrompt in feed/build.ts, which has to agree line by line.
     @Test

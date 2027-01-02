@@ -14,7 +14,7 @@ import { carriesPick, modelFamily, normalizeMode, sameModel } from '../catalog'
 import { parseParagraphs } from './markdown'
 import { initialPanelState, push, type PanelAction, type PanelState } from './panelState'
 import { isPinnable, togglePin } from './pins'
-import { countPrompts } from './timeline'
+import { NO_UNLOADED, countPrompts, stillUnloaded, unloadedAbove, unloadedPrompt, type UnloadedPrompt } from './timeline'
 import { applyApiRetry, closeRetry, closeRetryFor } from './retry'
 import { askTokens } from './askDraft'
 import { declineSuggestion, takeSuggestion, withoutSuggestion } from './suggestion'
@@ -678,6 +678,7 @@ export const reducePanel = (state: PanelState, action: PanelAction, now = Date.n
         items: [...page.items, ...answered.items],
         lastPageRows: page.items.filter(drawnInFeed).length,
         promptsAbove: lessAbove(answered.promptsAbove, page.items),
+        unloadedPrompts: action.cursor ? stillUnloaded(answered.unloadedPrompts, page.items) : NO_UNLOADED,
       }
 
       return withEarlier(merged, action.cursor ?? null)
@@ -753,16 +754,26 @@ const withEarlier = (state: PanelState, cursor: string | null | undefined): Pane
 }
 
 /**
- * How many of the person's messages the end of a replay leaves above the feed (see PanelState.promptsAbove). An
- * end that says nothing about the boundary says nothing about this either.
+ * How many of the person's messages the end of a replay leaves above the feed (see PanelState.promptsAbove), and
+ * which. An end that says nothing about the boundary says nothing about this either.
  *
  * A mark already standing over the replay means its first messages are gone from the journal it was handed over
- * from: they were not counted as standing above it, and every number under the mark would be short of them.
+ * from: they were not counted as standing above it, and every number under the mark would be short of them - and
+ * the timeline short of their dots, with nothing to show that any are missing.
  */
-const countedAbove = (state: PanelState, end: { cursor?: string | null; promptsAbove?: number }): PanelState =>
-  end.cursor === undefined
-    ? state
-    : { ...state, promptsAbove: beginsMidway(state.items) ? undefined : end.promptsAbove }
+const countedAbove = (
+  state: PanelState,
+  end: Pick<Extract<PanelAction, { kind: 'replayFinished' }>, 'cursor' | 'promptsAbove' | 'unloadedPrompts'>,
+): PanelState => {
+  if (end.cursor === undefined) return state
+  if (beginsMidway(state.items)) return { ...state, promptsAbove: undefined, unloadedPrompts: NO_UNLOADED }
+
+  return {
+    ...state,
+    promptsAbove: end.promptsAbove,
+    unloadedPrompts: end.unloadedPrompts?.map(unloadedPrompt) ?? NO_UNLOADED,
+  }
+}
 
 /**
  * The count above the feed once [items] are on this side of it. Never below zero: the IDE counts by the look of
@@ -780,6 +791,10 @@ const lessAbove = (above: number | undefined, items: FeedItem[]): number | undef
  */
 export const promptsBefore = (state: Pick<PanelState, 'items' | 'promptsAbove'>): number | undefined =>
   beginsMidway(state.items) ? state.promptsAbove : 0
+
+/** Those of them the IDE named - none without the mark, whatever was named before it went (see [promptsBefore]). */
+export const unloadedBefore = (state: Pick<PanelState, 'items' | 'unloadedPrompts'>): readonly UnloadedPrompt[] =>
+  beginsMidway(state.items) ? state.unloadedPrompts : NO_UNLOADED
 
 /**
  * What the end of a replay says about the conversation above it, in [withEarlier]'s three words: the seam,
@@ -1103,6 +1118,13 @@ const letGoBackground = (
       : current
   }, items)
 
+/**
+ * The messages still on disk after a rewind to one of them. None when it is not among them: it is then older than
+ * every one that was named, and they all came after it.
+ */
+const leftByRewind = (unloaded: readonly UnloadedPrompt[], uuid: string): readonly UnloadedPrompt[] =>
+  unloaded.some((prompt) => prompt.uuid === uuid) ? unloadedAbove(unloaded, (prompt) => prompt.uuid === uuid) : NO_UNLOADED
+
 /** The mark above a feed that starts partway through its conversation - see applyRewound. */
 const isEarlierMark = (item: FeedItem): boolean =>
   item.kind === 'checkpoint' && (item.targetKey === 'earlier' || item.targetKey === 'notKept' || item.targetKey === 'notOnPhone')
@@ -1154,6 +1176,7 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
   const lastList = [...kept].reverse().find((item): item is TodoItem => item.kind === 'todo')
   const marked = kept[kept.length - 1]?.kind === 'checkpoint' && (kept[kept.length - 1] as CheckpointItem).targetKey === 'rewound'
   const goesOn = workGoesOn(kept)
+  const cutAt = state.unloadedPrompts.find((prompt) => prompt.uuid === uuid)?.number
 
   const cut: PanelState = {
     ...state,
@@ -1161,9 +1184,10 @@ const applyRewound = (state: PanelState, uuid: string, all: boolean, now: number
       ? kept
       : [...kept, { id: `rewound-${state.seq}`, kind: 'checkpoint', chip: 'REWIND', target: '', targetKey: 'rewound' }],
     seq: state.seq + 1,
-    // The message lay above everything held here, and how far above is not known: what is left of the
-    // conversation cannot be counted until its beginning is on screen.
-    promptsAbove: at < 0 && all ? undefined : state.promptsAbove,
+    // The message lay above everything held here. Named with its number, it says how many are left, and all of
+    // them are above; otherwise they cannot be counted until the conversation's beginning is on screen.
+    promptsAbove: at < 0 && all ? (cutAt === undefined ? undefined : cutAt - 1) : state.promptsAbove,
+    unloadedPrompts: at < 0 && all ? leftByRewind(state.unloadedPrompts, uuid) : state.unloadedPrompts,
     pins,
     pinsKnown: state.pinsKnown || pins.length !== state.pins.length,
     streamingText: '',
@@ -1637,6 +1661,9 @@ const applyAgentEvent = (
         pins: [],
         savedPins: [],
         pinsKnown: true,
+        // And so are the ones still on disk: a mark put over this feed later would bring their dots and their count back.
+        promptsAbove: undefined,
+        unloadedPrompts: NO_UNLOADED,
         items: [
           { id: `cleared-${state.seq}`, kind: 'checkpoint', chip: 'CLEAR', target: '', targetKey: 'cleared' },
         ],

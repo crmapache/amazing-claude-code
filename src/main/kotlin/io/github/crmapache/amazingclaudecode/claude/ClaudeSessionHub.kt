@@ -55,6 +55,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonArray
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -3538,15 +3539,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
             // over the feed is drawn by it - and the boundary the next page is asked for by. Worked out
             // here rather than guessed from the lines on screen, because the topmost of them may well be
             // one the transcript keeps no name for.
-            broadcast(
-                sessionId,
-                buildJsonObject {
-                    put("type", "replayFinished")
-                    put("sessionId", sessionId)
-                    page.cursor?.let { put("cursor", it) }
-                    page.promptsAbove?.let { put("promptsAbove", it) }
-                }.toString(),
-            )
+            broadcast(sessionId, replayFinishedJson(sessionId, page))
 
             // The taken context window is asked of the conversation itself - and for that we bring it up
             // without waiting for the first message. The replay does not know this figure at all: the
@@ -3586,15 +3579,7 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
                 val page = ClaudeHistory.forkOpening(project.basePath, origin)
 
                 page.lines.forEach { line -> onAgentLine(sessionId, line, replay = true) }
-                broadcast(
-                    sessionId,
-                    buildJsonObject {
-                        put("type", "replayFinished")
-                        put("sessionId", sessionId)
-                        page.cursor?.let { put("cursor", it) }
-                        page.promptsAbove?.let { put("promptsAbove", it) }
-                    }.toString(),
-                )
+                broadcast(sessionId, replayFinishedJson(sessionId, page))
 
                 // Under the seam, where it is about: the fork was asked to stop at a message its source does
                 // not hold, and carries all of it instead (see ForkOrigin.resolve).
@@ -4172,6 +4157,32 @@ internal class ClaudeSessionHub(private val project: Project) : Disposable {
         private const val TURN_CHECKS = 2
 
         fun getInstance(project: Project): ClaudeSessionHub = project.service()
+
+        /**
+         * The end of a replay: where it starts, and what of the conversation stands above it.
+         *
+         * The messages above go as bare lists and never under a "uuid" of their own. This line lies in the journal,
+         * where an entry is taken for the message whose `"uuid":"…"` it holds: a rewind to one of them would cut the
+         * journal from here instead of from the message (see SessionJournal.cutFrom), and the terminal's turns would
+         * be looked for after a message that was never in the feed (see [replayTerminalTail]).
+         */
+        internal fun replayFinishedJson(sessionId: String, page: ClaudeHistory.Page): String = buildJsonObject {
+            put("type", "replayFinished")
+            put("sessionId", sessionId)
+            page.cursor?.let { put("cursor", it) }
+            page.promptsAbove?.let { put("promptsAbove", it) }
+            if (page.unloadedPrompts.isNotEmpty()) {
+                putJsonArray("unloadedPrompts") {
+                    page.unloadedPrompts.forEach { prompt ->
+                        addJsonArray {
+                            add(prompt.uuid)
+                            add(prompt.text)
+                            prompt.number?.let { add(it) }
+                        }
+                    }
+                }
+            }
+        }.toString()
 
         /**
          * How a conversation started on a phone names its tab (`newSessionId` in mobile/App.tsx). Only such a tab may

@@ -223,9 +223,15 @@ class ForkLineageTest {
         // Nothing but a window that dropped lines cuts a page off from the top of the fork's own file.
         val long = (1..60).flatMap { listOf(asked("l$it", "g2", "MORE"), replied("m$it", "l$it", "ok more")) }
         File(folder, "$FORK.jsonl").appendText(long.joinToString("\n", postfix = "\n"))
-        assertNull(history.page(FORK, before = null, pageSize = 3).promptsAbove)
+        val end = history.page(FORK, before = null, pageSize = 3)
+        assertNull(end.promptsAbove)
+        // Its own messages it does know, and they are the ones right above the page.
+        assertEquals("l59", end.unloadedPrompts.last().uuid)
+        assertTrue(end.unloadedPrompts.all { it.number == null })
 
-        assertEquals(3, ClaudeHistory.page(lineages(emptyMap()).unborn(origin), before = null, pageSize = 1).promptsAbove)
+        val unborn = ClaudeHistory.page(lineages(emptyMap()).unborn(origin), before = null, pageSize = 1)
+        assertEquals(3, unborn.promptsAbove)
+        assertEquals(listOf("OLD", "OLDER", "LATER"), unborn.unloadedPrompts.map { it.text })
         assertEquals(3, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 1).promptsAbove)
         assertEquals(2, lineages(emptyMap()).page(COMPACTED, before = null, pageSize = 2).promptsAbove)
     }
@@ -248,6 +254,37 @@ class ForkLineageTest {
 
         assertEquals(3, page.lines.size)
         assertEquals(1, page.promptsAbove)
+        assertEquals(listOf(ClaudeHistory.UnloadedPrompt("q1", "FIRST", number = 1)), page.unloadedPrompts)
+    }
+
+    // The CLI leaves the turns a rewind dropped in the file: named, they would stand as dots leading nowhere.
+    @Test
+    fun `the messages a rewind took out are not named`() {
+        source(rewoundTo("s2"), asked("s8", "s2", "PLUM"), replied("s9", "s8", "ok plum"))
+
+        val page = lineages(emptyMap()).page(SOURCE, before = null, pageSize = 1)
+
+        assertEquals(2, page.promptsAbove)
+        assertEquals(listOf("APPLE" to 1, "PLUM" to 2), page.unloadedPrompts.map { it.text to it.number })
+    }
+
+    // A message with no words is counted and not named. On the page or above it, it must not shift which of the
+    // others are said to be above.
+    @Test
+    fun `a message with nothing to show is left out without moving the others`() {
+        fun picture(uuid: String, parent: String) =
+            """{"parentUuid":"$parent","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"image","source":{}}]},"uuid":"$uuid","sessionId":"x"}"""
+        transcript(
+            SOURCE,
+            asked("s1", null, "APPLE"), picture("s2", "s1"), asked("s3", "s2", "BANANA"), replied("s4", "s3", "ok"),
+            asked("s5", "s4", "CHERRY"), picture("s6", "s5"), replied("s7", "s6", "ok"),
+        )
+
+        val page = lineages(emptyMap()).page(SOURCE, before = null, pageSize = 3)
+
+        assertEquals(3, page.promptsAbove)
+        // Counted all the same, so the numbers step over it.
+        assertEquals(listOf("APPLE" to 1, "BANANA" to 3), page.unloadedPrompts.map { it.text to it.number })
     }
 
     // A conversation that is no fork reads exactly as it always did.

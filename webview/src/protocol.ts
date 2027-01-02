@@ -1610,6 +1610,13 @@ type ShellMessageBody =
        */
       promptsAbove?: number
       /**
+       * Those messages themselves, oldest first, each as its uuid, its words on one line and its number in the
+       * conversation - what the timeline stands a dot for before it is loaded. The nearest to [cursor] alone where
+       * there are too many of them, or the rest lie in a fork's source; without the numbers wherever
+       * [promptsAbove] is absent. Bare lists, and why: see replayFinishedJson in ClaudeSessionHub.kt.
+       */
+      unloadedPrompts?: [uuid: string, text: string, number?: number][]
+      /**
        * What was replayed went under the feed rather than in place of it - the turns made in the IDE's
        * terminal (see replayTerminalTail in the hub). It says nothing about what lies above the feed.
        */

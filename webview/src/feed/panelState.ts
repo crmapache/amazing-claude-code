@@ -1,5 +1,6 @@
 import type { FastModeReport } from './fastMode'
 import type { SavedPin } from './pins'
+import { NO_UNLOADED, type UnloadedPrompt } from './timeline'
 import type {
   AgentEvent,
   AgentStatus,
@@ -481,6 +482,11 @@ export interface PanelState {
    */
   promptsAbove?: number
   /**
+   * Those messages themselves, as far as the IDE named them, oldest first - see UnloadedPrompt. Shortened by every
+   * page that arrives, and like the count it means something only under the mark (see unloadedBefore in build.ts).
+   */
+  unloadedPrompts: readonly UnloadedPrompt[]
+  /**
    * How many answers about earlier pages have arrived. A screen unlocks its own "load more" by this
    * rather than by the feed growing: a page that came back empty - the beginning reached, a boundary that
    * answered nothing - is an answer too, and leaving the control dead after it looks exactly like the
@@ -560,6 +566,8 @@ export type PanelAction =
       cursor?: string | null
       /** How many messages of the person stand above the replay - see replayFinished in protocol.ts. */
       promptsAbove?: number
+      /** Those messages themselves - see replayFinished in protocol.ts. */
+      unloadedPrompts?: [uuid: string, text: string, number?: number][]
     }
   /**
    * A page of messages older than what is on screen, read off the transcript on disk (see
@@ -714,6 +722,7 @@ export const initialPanelState: PanelState = {
   queueHeld: false,
   turnChanges: [],
   reachedStart: false,
+  unloadedPrompts: NO_UNLOADED,
   earlierPages: 0,
   lastPageRows: 0,
 }

@@ -8,30 +8,43 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
   type Ref,
   type WheelEvent,
 } from 'react'
+import { isLetterKey } from '../feed/fieldEdits'
+import { snippetPieces } from '../feed/search'
 import {
   chevronStep,
   landing,
+  namelessAbove,
   promptExcerpt,
+  sought,
   timelineCapacity,
+  timelineDots,
+  timelineLines,
   timelineWindow,
   turnWheel,
+  type TimelineDot,
+  type TimelineLine,
   type TimelinePrompt,
+  type TimelineSeek,
   type TimelineWait,
   type TimelineWindow,
+  type UnloadedPrompt,
 } from '../feed/timeline'
-import type { UserItem } from '../feed/types'
-import { useTimelineHover, useTimelinePlace, type FeedScroll } from '../hooks/useConversationTimeline'
+import { isWrittenIn, useTimelineHover, useTimelinePlace, type FeedScroll } from '../hooks/useConversationTimeline'
+import { useFieldHistory } from '../hooks/useFieldHistory'
+import { useWheelScroll } from '../hooks/useWheelScroll'
 import { useT } from '../i18n'
+import { keyText, pageCaps } from '../panelKeys'
 import s from './conversationTimeline.module.css'
 import { PinIcon } from './items/PinButton'
 import { pastMenu } from './Menu'
+import { Magnifier } from './SearchCapsule'
 
-/** The height of a dot's row, and of the line standing for it in the summary: the two share one geometry. */
+/** The height of a dot's row. */
 const ROW_PX = 30
 
 /** Air above the first row and below the last. */
@@ -61,41 +74,79 @@ interface ConversationTimelineProps {
   prompts: readonly TimelinePrompt[]
   /** How many prompts stand above the first loaded one, or undefined when nobody counted - see promptsBefore. */
   before: number | undefined
+  /** Those of them that are known by name, each with a dot of its own - see unloadedBefore. */
+  unloaded: readonly UnloadedPrompt[]
   /** The conversation goes on above what is loaded. */
   midway: boolean
   /** The height of the pinned strip, which lies over the top of the feed. */
   pinsHeight: number
   /** Asks for the page above what is loaded - absent while there is none to ask for, or one is on its way. */
   onLoadEarlier?: () => void
+  /** The same, for one page and not a row more - see loadPage in useEarlierPages. */
+  onLoadPage?: () => void
   /** A page is on its way, whoever asked for it. */
   loading: boolean
+  /** How many answers about earlier pages there have been: a request that ends without one has failed. */
+  earlierPages: number
+  /** The person has picked a message: whatever else was on its way to somewhere in the feed is dropped. */
+  onNavigate?: () => void
+  /** Opens the panel's search over this conversation with these words - it reads the answers too. */
+  onSearch?: (query: string) => void
+  /** Gives the keyboard back to the message field, once the list's own field is gone. */
+  onReturnToInput?: () => void
 }
+
+/** The chevron up, by the name the hover knows it by (see TimelineHot) - what a walk waiting for its page is shown on. */
+const CHEVRON_UP = '-1'
 
 /**
  * The conversation's timeline: one dot per message of the person, down the left of the feed, the one being read
- * marked with its number in the whole conversation. Resting the pointer on it opens a summary, a line per dot.
+ * marked with its number in the whole conversation. Resting the pointer on it opens the list of them all, numbered
+ * and with a field to look for one by its words.
+ *
+ * A message still on disk has its dot from the start, a hollow one: a tab opens with the end of a conversation, and
+ * a timeline of that end alone left the rest to be scrolled for.
  *
  * It lies in the gutter the feed keeps for it from the very first moment (see .withTimeline in feed.module.css),
  * so that nothing appearing here ever changes the width of a card.
  *
- * A click goes to a prompt and the wheel walks them one by one. Only a walk past the first loaded prompt fetches the
- * page above, one page per gesture: coming near the edge fetches nothing. An open summary stays through a walk and
- * moves along with the dots; picking a prompt, or scrolling the feed itself, puts it away.
+ * A click goes to a prompt and the wheel walks them one by one. A walk past the first loaded prompt fetches the page
+ * above, one page per gesture, and coming near the edge fetches nothing; a click on a hollow dot fetches as many as
+ * it takes, because there the person has said where to. The list stays open through a walk; picking a prompt, or
+ * scrolling the feed itself, puts it away.
  *
  * memo: the feed is drawn again on every piece of an answer being printed, and nothing here changes with it.
  */
 export const ConversationTimeline = memo(
-  ({ ref, shown, scroll, prompts, before, midway, pinsHeight, onLoadEarlier, loading }: ConversationTimelineProps) => {
+  ({
+    ref,
+    shown,
+    scroll,
+    prompts,
+    before,
+    unloaded,
+    midway,
+    pinsHeight,
+    onLoadEarlier,
+    onLoadPage,
+    loading,
+    earlierPages,
+    onNavigate,
+    onSearch,
+    onReturnToInput,
+  }: ConversationTimelineProps) => {
     const t = useT()
-    const { box, hot, open, still, rest, onPointerMove } = useTimelineHover()
+    const { box, hot, around, open, point, follow, still, stir, rest, leave, onPointerMove } = useTimelineHover()
+    const [query, setQuery] = useState('')
 
-    /** The walk waiting for its page. In a ref, because the next notch may come before the next render. */
-    const wait = useRef<TimelineWait | undefined>(undefined)
-    const [waiting, setWaiting] = useState(false)
+    /** The walk or the pick waiting for its page. In a ref, because the next notch may come before the next render. */
+    const wait = useRef<TimelineWait | TimelineSeek | undefined>(undefined)
+    /** Where the wait is shown: on the dot that was picked, or on the chevron. */
+    const [waiting, setWaiting] = useState<string | undefined>(undefined)
 
     const giveUp = useCallback(() => {
       wait.current = undefined
-      setWaiting(false)
+      setWaiting(undefined)
     }, [])
 
     const onScrolled = useCallback(
@@ -104,10 +155,10 @@ export const ConversationTimeline = memo(
           still()
           return
         }
-        rest()
+        leave()
         giveUp()
       },
-      [still, rest, giveUp],
+      [still, leave, giveUp],
     )
     const { place, measure, current, go } = useTimelinePlace(scroll, prompts, pinsHeight, onScrolled)
 
@@ -121,15 +172,18 @@ export const ConversationTimeline = memo(
 
     const step = (by: number) => {
       still()
-      // The same way again while its page is on its way: that walk is already being made.
-      if (by < 0 && wait.current) return
+      follow()
+      // The same way again while its page is on its way: that walk is already being made. A message being looked for
+      // is another way, and this step calls it off.
+      if (by < 0 && wait.current && !('uuid' in wait.current)) return
 
       // A turn long enough fills the whole opening page with its answers, and leaves no prompt to walk from.
       const from = Math.max(current(), 0)
       const target = from + by
       if (target < 0 && loadable) {
+        onNavigate?.()
         wait.current = { first: prompts[0]?.item.id, short: -target }
-        setWaiting(true)
+        setWaiting(CHEVRON_UP)
         onLoadEarlier?.()
         return
       }
@@ -141,12 +195,27 @@ export const ConversationTimeline = memo(
       go(Math.min(Math.max(target, 0), prompts.length - 1))
     }
 
+    /** To a message still on disk: page after page until it is here. A page already on its way counts as the first. */
+    const seek = (uuid: string) => {
+      if (!loadable) return
+      onNavigate?.()
+      wait.current = { uuid, pages: 1, answered: earlierPages }
+      setWaiting(uuid)
+      onLoadPage?.()
+    }
+
     // The request is over, whatever came of it - a page, several, nothing, no answer at all.
     useEffect(() => {
-      if (loading || !wait.current) return
-      const index = landing(prompts, wait.current)
+      const waited = wait.current
+      if (loading || !waited) return
+      const next = 'uuid' in waited ? sought(prompts, unloaded, waited, earlierPages) : landing(prompts, waited)
+      if (next === 'more' && 'uuid' in waited && onLoadPage) {
+        wait.current = { ...waited, pages: waited.pages + 1, answered: earlierPages }
+        onLoadPage()
+        return
+      }
       giveUp()
-      if (index !== undefined) go(index)
+      if (typeof next === 'number') go(next)
       // Only the end of the request: the prompts of the pages in between are not where it stops.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading])
@@ -157,43 +226,123 @@ export const ConversationTimeline = memo(
     const onWheel = (event: WheelEvent) => {
       // With Ctrl it is the zoom's, and a pinch on a trackpad arrives as the same thing.
       if (event.ctrlKey) return
+      // Over the list the wheel turns the list (see useWheelScroll), and the conversation stays where it is.
+      if (event.target instanceof Element && event.target.closest('[data-directory]')) {
+        // Taken by the list, it has moved it; at either end of it nothing has moved.
+        if (event.isDefaultPrevented()) stir()
+        return
+      }
       still()
       const { turn, step: way } = turnWheel(wheel.current, event.deltaY, event.timeStamp)
       wheel.current = turn
       if (way !== 0) step(way)
     }
 
-    const count = prompts.length
-    const active = place?.active ?? 0
-    const capacity = timelineCapacity((place?.height ?? 0) - EDGE_PX * 2, ROW_PX, count, midway)
-    const { start, end } = timelineWindow(count, capacity, active)
-    const { slides, from, to } = useSlide({ start, end }, place ? `${prompts[0]?.item.id}:${capacity}` : '')
+    const dots = useMemo(() => timelineDots(unloaded, prompts, before), [unloaded, prompts, before])
+    const count = dots.length
+    /** The dots of the messages still on disk stand over the loaded ones, and move every place down by as many. */
+    const lead = unloaded.length
+    const nameless = namelessAbove(midway, before, lead)
+    // With nothing loaded this is the last hollow dot: what the strip stands around, and not a message being read.
+    const active = lead + (place?.active ?? 0)
+    const capacity = timelineCapacity((place?.height ?? 0) - EDGE_PX * 2, ROW_PX, count, nameless)
+    // A message picked in the list may have its dot far up the strip: until its pages are here, the dots stand around
+    // it, or there would be nothing on screen to answer the pick.
+    const centre = around ?? waiting
+    const picked = centre === undefined ? -1 : dots.findIndex(({ name }) => name === centre)
+    const { start, end } = timelineWindow(count, capacity, picked < 0 ? active : picked)
+    // With every dot in its place from the start a page that arrives moves none of them, so the first one goes by a
+    // name that stays when its message is loaded. A page that may put a nameless one among them moves every place.
+    const first = nameless ? prompts[0]?.item.id : dots[0]?.name
+    const { slides, from, to } = useSlide({ start, end }, place ? `${first}:${capacity}` : '')
 
-    const numberOf = (index: number): number | undefined => (before === undefined ? undefined : before + index + 1)
+    const excerpts = useMemo(() => (open ? dots.map(({ said }) => promptExcerpt(said)) : []), [open, dots])
+    const lines = useMemo(() => timelineLines(excerpts, query), [excerpts, query])
+    /** The dots whose messages hold the words looked for - or undefined while nothing is. */
+    const found = useMemo(
+      () => (open && query.trim() !== '' ? new Set(lines.map(({ index }) => index)) : undefined),
+      [open, query, lines],
+    )
 
-    const goesOnAbove = midway || start > 0
+    const goesOnAbove = nameless || start > 0
     const goesOnBelow = end < count
     // A beginning that is no longer kept is above all the same, but there is nowhere for a chevron to lead.
-    const leadsAbove = start > 0 || loadable
+    const leadsAbove = start > 0 || (nameless && loadable)
+    // A walk's wait is shown on the chevron, and where there is none, on the message the walk goes towards.
+    const pulsing = waiting === CHEVRON_UP && !leadsAbove ? unloaded.at(-1)?.uuid : waiting
     // With no dot at all the chevron still stands: the messages are there, only further up than what is loaded.
-    if (!shown || !place || capacity === 0 || (count === 0 && !leadsAbove)) return null
+    const drawn = shown && place !== undefined && capacity > 0 && (count > 0 || leadsAbove)
+
+    // Gone from the screen - cleared, switched off - the list can be neither left nor escaped from: open still, it
+    // would come back with the next message, under nobody's pointer. Nor is there a list of no messages: a rewind made
+    // on the phone may leave none that is known, with the chevron still standing.
+    const listable = drawn && count > 0
+    useEffect(() => {
+      if (!listable) rest()
+    }, [listable, rest])
+
+    // What was looked for belongs to the list that was open.
+    useEffect(() => {
+      if (!open) setQuery('')
+    }, [open])
+
+    if (!drawn) return null
 
     // The row kept under the dots for the chevron - see timelineCapacity.
     const bottom = EDGE_PX + (goesOnAbove || goesOnBelow ? ROW_PX : 0)
-    // The line for the chevron above stands over the others only when they reach up to it.
-    const lineAbove = leadsAbove && end - start === capacity
+
+    /** The list put away by the person's own doing: the keyboard goes back where they write. */
+    const dismiss = () => {
+      if (isWrittenIn(box.current)) onReturnToInput?.()
+      rest()
+    }
+
+    const pick = (name: string | undefined) => {
+      const dot = dots.findIndex((one) => one.name === name)
+      if (dot < 0) return
+      dismiss()
+      if (dot >= lead) goTo(dot - lead)
+      else seek(dots[dot].name)
+    }
 
     const onClick = (event: MouseEvent) => {
       const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-prompt], [data-step]') : null
       if (!row) return
-      if (row.dataset.step) {
-        step(Number(row.dataset.step) * (count === 0 ? 1 : chevronStep(capacity)))
-        return
-      }
-      rest()
-      const index = prompts.findIndex((prompt) => prompt.item.id === row.dataset.prompt)
-      if (index >= 0) goTo(index)
+      if (row.dataset.prompt !== undefined) pick(row.dataset.prompt)
+      // The list's own line stands above every message there is, and walks straight past the first loaded one: half of
+      // the dots at a time, it would go over messages that have their lines already.
+      else if (row.dataset.line !== undefined) step(-(Math.max(current(), 0) + 1))
+      else step(Number(row.dataset.step) * (count === 0 ? 1 : chevronStep(capacity)))
     }
+
+    const onQuery = (next: string) => {
+      setQuery(next)
+      // The first of what is found is picked out at once, so that Enter goes to it.
+      const best = next.trim() === '' ? undefined : timelineLines(excerpts, next)[0]
+      point(best && dots[best.index].name)
+    }
+
+    const nameAt = (line: number): string | undefined => lines[line] && dots[lines[line].index].name
+
+    /**
+     * The line that is lit, and the one Enter goes to. The first one found stands in for a choice that is not among
+     * them: the pointer may be over a dot that does not hold what is looked for.
+     */
+    const hotLine = lines.findIndex((_, line) => nameAt(line) === hot?.name)
+    const chosen = hotLine < 0 && found ? 0 : hotLine
+
+    /** One line up or down, from the message being read while none is picked out. */
+    const onArrow = (by: -1 | 1) => {
+      const at = chosen >= 0 ? chosen : lines.findIndex(({ index }) => index === active)
+      const next = nameAt(at < 0 ? 0 : Math.min(Math.max(at + by, 0), lines.length - 1))
+      if (next !== undefined) point(next)
+    }
+
+    const total = dots.at(-1)?.number
+    const reading = dots[active]?.loaded ? dots[active] : undefined
+
+    // A line under the pointer is in view already, and must not move from under it.
+    const shownLine = hot === undefined ? (nameAt(chosen) ?? reading?.name) : hot.by === 'list' ? undefined : nameAt(hotLine)
 
     return (
       <nav
@@ -202,17 +351,22 @@ export const ConversationTimeline = memo(
         aria-label={t.feed.timeline}
         style={{ top: pinsHeight, ['--row']: `${ROW_PX}px` } as CSSProperties}
         onPointerMove={onPointerMove}
-        onPointerLeave={rest}
+        onPointerLeave={leave}
+        // The keyboard stays in the list's field whatever is pressed beside it.
+        onMouseDown={(event) => {
+          if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
+        }}
         onClick={onClick}
         onWheel={onWheel}
       >
+        {open ? <div className={s.bridge} {...pastMenu} /> : null}
         {leadsAbove ? (
           <Chevron
             way={-1}
             bottom={bottom + capacity * ROW_PX}
             label={t.feed.timelineEarlier}
-            hot={hot === '-1'}
-            waiting={waiting}
+            hot={hot?.name === CHEVRON_UP}
+            waiting={waiting === CHEVRON_UP}
           />
         ) : null}
         <div className={s.rail} style={{ bottom, height: capacity * ROW_PX }}>
@@ -222,59 +376,60 @@ export const ConversationTimeline = memo(
             className={slides ? `${s.dots} ${s.sliding}` : s.dots}
             style={{ transform: `translateY(${(capacity - end) * ROW_PX}px)` }}
           >
-            {prompts.slice(from, to).map((prompt, offset) => {
+            {dots.slice(from, to).map((dot, offset) => {
               const index = from + offset
               return (
                 <Dot
-                  key={prompt.item.id}
-                  item={prompt.item}
+                  key={dot.name}
+                  {...dot}
                   top={index * ROW_PX}
-                  number={numberOf(index)}
-                  active={index === active}
+                  active={dot.loaded && index === active}
                   small={open}
-                  hot={prompt.item.id === hot}
-                  pinned={prompt.promptPinned || prompt.replyPinned}
+                  hot={dot.name === hot?.name}
+                  faded={found !== undefined && !found.has(index)}
+                  waiting={dot.name === pulsing}
                 />
               )
             })}
           </div>
         </div>
 
-        {goesOnBelow ? <Chevron way={1} bottom={EDGE_PX} label={t.feed.timelineLater} hot={hot === '1'} /> : null}
+        {goesOnBelow ? <Chevron way={1} bottom={EDGE_PX} label={t.feed.timelineLater} hot={hot?.name === '1'} /> : null}
 
         {open ? (
-          <Summary bottom={goesOnBelow ? EDGE_PX : bottom}>
-            {lineAbove ? (
-              <StepLine
-                way={-1}
-                text={waiting ? t.feed.timelineLoading : t.feed.timelineEarlier}
-                hot={hot === '-1'}
-                waiting={waiting}
-              />
-            ) : null}
-            <div className={s.lines} style={{ height: (end - start) * ROW_PX }}>
-              {/* The room of the lines not drawn is kept, or the ones that are would jump as the slide drops a few. */}
-              <div
-                className={slides ? s.sliding : undefined}
-                style={{ paddingTop: from * ROW_PX, transform: `translateY(${-start * ROW_PX}px)` }}
-              >
-                {prompts.slice(from, to).map((prompt, offset) => {
-                  const index = from + offset
-                  return (
-                    <SummaryLine
-                      key={prompt.item.id}
-                      item={prompt.item}
-                      place={index === active && before !== undefined ? `${before + index + 1}/${before + count}` : undefined}
-                      active={index === active}
-                      hot={prompt.item.id === hot}
-                      pinned={prompt.promptPinned || prompt.replyPinned}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-            {goesOnBelow ? <StepLine way={1} text={t.feed.timelineLater} hot={hot === '1'} /> : null}
-          </Summary>
+          <Directory
+            dots={dots}
+            lines={lines}
+            reading={reading?.name}
+            place={
+              found
+                ? t.feed.timelineFound(found.size, count)
+                : reading?.number !== undefined && total !== undefined
+                  ? `${reading.number}/${total}`
+                  : undefined
+            }
+            chosen={nameAt(chosen)}
+            shown={shownLine}
+            earlier={nameless && loadable}
+            earlierHot={hot?.name === CHEVRON_UP}
+            waiting={waiting === CHEVRON_UP}
+            query={query}
+            onQuery={onQuery}
+            onArrow={onArrow}
+            onEnter={() => pick(nameAt(chosen))}
+            onClose={dismiss}
+            onBlur={() => {
+              // Another window taking the keyboard is not the person leaving the list.
+              if (document.hasFocus()) rest()
+            }}
+            onSearch={
+              onSearch &&
+              (() => {
+                rest()
+                onSearch(query)
+              })
+            }
+          />
         ) : null}
       </nav>
     )
@@ -306,21 +461,31 @@ const useSlide = ({ start, end }: TimelineWindow, ground: string): { slides: boo
     : { slides, from: start, to: end }
 }
 
-interface DotProps {
-  item: UserItem
+interface DotProps extends TimelineDot {
   top: number
-  number: number | undefined
   active: boolean
-  /** The summary is open and carries the number itself: the active marker shrinks to a dot. */
+  /** The list is open and carries the number itself: the active marker shrinks to a dot. */
   small: boolean
   hot: boolean
-  pinned: boolean
+  /** Something is looked for in the list, and this message does not hold it. */
+  faded: boolean
+  /** Its message was picked, and the pages down to it are on their way. */
+  waiting: boolean
 }
 
 /** One prompt on the rail. The whole row answers the pointer, not only the dot in the middle of it. */
-const Dot = memo(({ item, top, number, active, small, hot, pinned }: DotProps) => {
+const Dot = memo(({ name, said, loaded, pinned, top, number, active, small, hot, faded, waiting }: DotProps) => {
   const numbered = active && !small
-  const look = [s.dot, pinned && s.dotPinned, active && s.dotActive, numbered && s.dotNumbered, hot && s.dotHot]
+  const look = [
+    s.dot,
+    !loaded && s.dotUnloaded,
+    pinned && s.dotPinned,
+    active && s.dotActive,
+    numbered && s.dotNumbered,
+    hot && s.dotHot,
+    faded && s.dotFaded,
+    waiting && s.dotWaiting,
+  ]
 
   return (
     // Out of the tab order: a stop per message between the feed and the input field would bury the field.
@@ -329,10 +494,11 @@ const Dot = memo(({ item, top, number, active, small, hot, pinned }: DotProps) =
       tabIndex={-1}
       className={s.dotRow}
       style={{ top }}
-      data-prompt={item.id}
-      // Nobody counted the messages above: named by its own words then, or every dot would sound the same.
-      aria-label={number?.toString() ?? promptExcerpt(item).text}
+      data-prompt={name}
+      // Without a number it is named by its own words, or every dot would sound the same.
+      aria-label={number?.toString() ?? promptExcerpt(said).text}
       aria-current={active || undefined}
+      aria-busy={waiting || undefined}
       {...pastMenu}
     >
       <span className={look.filter(Boolean).join(' ')}>
@@ -384,71 +550,225 @@ const ChevronIcon = ({ way, size, className }: { way: -1 | 1; size: number; clas
   </svg>
 )
 
+interface DirectoryProps {
+  dots: readonly TimelineDot[]
+  lines: readonly TimelineLine[]
+  /** The message being read, by its dot's name. */
+  reading: string | undefined
+  /** At the end of the field: "14/37", or how many were found. */
+  place: string | undefined
+  /** The line that is lit, by its dot's name. */
+  chosen: string | undefined
+  /** The line to be brought into view, if any. */
+  shown: string | undefined
+  /** There are messages above that have no line here, and a page to ask for them by. */
+  earlier: boolean
+  earlierHot: boolean
+  /** That page is on its way. */
+  waiting: boolean
+  query: string
+  onQuery: (query: string) => void
+  onArrow: (by: -1 | 1) => void
+  onEnter: () => void
+  onClose: () => void
+  onBlur: () => void
+  onSearch?: () => void
+}
+
 /**
- * The summary's box. It never narrows while it is open: its lines change under a walk, and an edge following the
- * longest of them would jump back and forth on every notch.
+ * Every message of the person in the conversation, numbered, with a field over them to look for one.
+ *
+ * It opens on the message whose dot was pointed at, and what is pointed at on the rail or by the keys is brought into
+ * view.
+ *
+ * It never gets shorter while it is open. It stands on its lower edge, and as the lines left by a search grew fewer,
+ * the field over them would come down from under the hand typing in it.
  */
-const Summary = ({ bottom, children }: { bottom: number; children: ReactNode }) => {
+const Directory = ({
+  dots,
+  lines,
+  reading,
+  place,
+  chosen,
+  shown,
+  earlier,
+  earlierHot,
+  waiting,
+  query,
+  onQuery,
+  onArrow,
+  onEnter,
+  onClose,
+  onBlur,
+  onSearch,
+}: DirectoryProps) => {
+  const t = useT()
   const box = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const opened = useRef(false)
+  const field = useFieldHistory(query, onQuery)
+  useWheelScroll(list)
 
   useLayoutEffect(() => {
     const element = box.current
-    element?.style.setProperty('--widest', `${element.offsetWidth}px`)
+    element?.style.setProperty('--tallest', `${element.offsetHeight}px`)
   })
 
+  useLayoutEffect(() => {
+    if (!list.current || shown === undefined) return
+    const row = list.current.querySelector<HTMLElement>(`[data-prompt="${CSS.escape(shown)}"]`)
+    if (row) bringIntoView(list.current, row, !opened.current)
+    opened.current = true
+  }, [shown, query])
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Every key here is the field's own: the panel stops the agent on Escape and changes the mode on Shift+Tab.
+    event.stopPropagation()
+    // To an input method Enter and Escape are the end of a character half typed, not of the search.
+    if (event.nativeEvent.isComposing) return
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      onArrow(event.key === 'ArrowDown' ? 1 : -1)
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      onEnter()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      if (query === '') onClose()
+      else field.replace(event.currentTarget, '')
+    } else if (event.key === 'Tab') {
+      // Nothing else here is a stop for it, and the next one is a button of some card, scrolled to on the way.
+      event.preventDefault()
+      onClose()
+    } else if (onSearch && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && isLetterKey(event, 'f')) {
+      event.preventDefault()
+      onSearch()
+    } else {
+      field.onKeyDown(event)
+    }
+  }
+
   return (
-    <div ref={box} className={s.summary} style={{ bottom }}>
-      {children}
+    <div ref={box} className={s.directory} data-directory="" {...pastMenu}>
+      <label className={s.find}>
+        <Magnifier size={13} />
+        <input
+          className={s.input}
+          value={query}
+          placeholder={t.feed.timelineFind}
+          aria-label={t.feed.timelineFind}
+          spellCheck={false}
+          onChange={field.onChange}
+          onKeyDown={onKeyDown}
+          onBlur={onBlur}
+        />
+        {/* There before it has anything to say: one that comes with its words is not read out. */}
+        <span className={s.place} aria-live="polite" aria-atomic="true">
+          {place}
+        </span>
+      </label>
+
+      <div ref={list} className={s.list}>
+        {earlier && query === '' ? <EarlierLine hot={earlierHot} waiting={waiting} /> : null}
+        {lines.map(({ index, excerpt, spans }) => {
+          const dot = dots[index]
+          return (
+            <Line
+              key={dot.name}
+              name={dot.name}
+              number={dot.number}
+              loaded={dot.loaded}
+              pinned={dot.pinned}
+              excerpt={excerpt}
+              spans={spans}
+              active={dot.name === reading}
+              hot={dot.name === chosen}
+            />
+          )
+        })}
+        {lines.length === 0 ? <p className={s.nothing}>{t.feed.timelineNothing}</p> : null}
+      </div>
+
+      {onSearch && query.trim() !== '' ? (
+        <button type="button" tabIndex={-1} className={s.further} onClick={onSearch}>
+          <span>{t.feed.timelineFurther}</span>
+          <span className={s.key}>{keyText([pageCaps.chord(['mod'], pageCaps.key('F'))])}</span>
+        </button>
+      ) : null}
     </div>
   )
 }
 
-interface SummaryLineProps {
-  item: UserItem
-  /** "14/37", on the line of the prompt being read. */
-  place: string | undefined
-  active: boolean
-  hot: boolean
-  pinned: boolean
+/** How far from the edge of the list a line brought into view stands, for its neighbours to be seen. */
+const LINE_MARGIN_PX = 40
+
+/**
+ * By the list's own scroll and not by scrollIntoView, which scrolls everything around the list as well, the parts of
+ * the panel that are never meant to scroll among them.
+ */
+const bringIntoView = (list: HTMLElement, row: HTMLElement, centred: boolean) => {
+  const top = row.offsetTop
+  const bottom = top + row.offsetHeight
+
+  if (centred) {
+    list.scrollTop = (top + bottom - list.clientHeight) / 2
+    return
+  }
+
+  // Less of a margin in a list too low for one on both sides - and of a line taller than the list, its beginning.
+  const margin = Math.min(LINE_MARGIN_PX, Math.max(0, (list.clientHeight - row.offsetHeight) / 2))
+  list.scrollTop = Math.min(top - margin, Math.max(list.scrollTop, bottom + margin - list.clientHeight))
 }
 
-/** One prompt in the summary, at the height of its dot. */
-const SummaryLine = memo(({ item, place, active, hot, pinned }: SummaryLineProps) => {
-  const excerpt = useMemo(() => promptExcerpt(item), [item])
-  const look = [s.line, active && s.lineActive, hot && s.lineHot]
+interface LineProps extends Pick<TimelineDot, 'name' | 'number' | 'loaded' | 'pinned'>, Omit<TimelineLine, 'index'> {
+  active: boolean
+  hot: boolean
+}
+
+/** One message in the list. */
+const Line = memo(({ name, number, loaded, pinned, excerpt, spans, active, hot }: LineProps) => {
+  const look = [s.line, !loaded && s.lineUnloaded, active && s.lineActive, hot && s.lineHot]
 
   return (
-    <button type="button" tabIndex={-1} className={look.filter(Boolean).join(' ')} data-prompt={item.id} {...pastMenu}>
-      {place ? <span className={s.place}>{place}</span> : null}
+    <button
+      type="button"
+      tabIndex={-1}
+      className={look.filter(Boolean).join(' ')}
+      data-prompt={name}
+      data-line=""
+      aria-current={active || undefined}
+    >
+      {number === undefined ? null : <span className={s.lineNumber}>{String(number).padStart(2, '0')}</span>}
       {excerpt.attachment ? <Paperclip /> : null}
-      <span className={s.excerpt}>{excerpt.text}</span>
+      <span className={s.excerpt}>
+        {snippetPieces(excerpt.text, spans).map((piece, at) =>
+          piece.hit ? <mark key={at}>{piece.text}</mark> : <span key={at}>{piece.text}</span>,
+        )}
+      </span>
       {excerpt.more ? <span className={s.more}>+{excerpt.more}</span> : null}
       {pinned ? <PinIcon filled size={11} className={s.pin} /> : null}
     </button>
   )
 })
 
-interface StepLineProps {
-  way: -1 | 1
-  text: string
-  hot: boolean
-  /** Its page is on its way. */
-  waiting?: boolean
-}
+/** Over the first line, for the messages above it that nobody named: asks for the page they are on. */
+const EarlierLine = ({ hot, waiting }: { hot: boolean; waiting: boolean }) => {
+  const t = useT()
 
-/** The summary's line at the height of a chevron, and the same press. */
-const StepLine = ({ way, text, hot, waiting = false }: StepLineProps) => (
-  <button
-    type="button"
-    tabIndex={-1}
-    className={hot ? `${s.line} ${s.lineStep} ${s.lineHot}` : `${s.line} ${s.lineStep}`}
-    data-step={way}
-    {...pastMenu}
-  >
-    <ChevronIcon way={way} size={12} className={waiting ? `${s.stepIcon} ${s.chevronWaiting}` : s.stepIcon} />
-    <span className={s.excerpt}>{text}</span>
-  </button>
-)
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={hot ? `${s.line} ${s.lineStep} ${s.lineHot}` : `${s.line} ${s.lineStep}`}
+      data-step={CHEVRON_UP}
+      data-line=""
+    >
+      <ChevronIcon way={-1} size={12} className={waiting ? `${s.stepIcon} ${s.chevronWaiting}` : s.stepIcon} />
+      <span className={s.excerpt}>{waiting ? t.feed.timelineLoading : t.feed.timelineEarlier}</span>
+    </button>
+  )
+}
 
 /** Before the name of a file in a message that is nothing but files. */
 const Paperclip = () => (

@@ -1517,6 +1517,13 @@ export const en = {
     timelineEarlier: 'Earlier messages',
     timelineLater: 'Later messages',
     timelineLoading: 'Loading…',
+    /** In the field over the list of the person's messages, which resting the pointer on the strip opens. */
+    timelineFind: 'Search your messages',
+    /** At the end of that field, once something is typed: how many of the messages hold it. */
+    timelineFound: (n: number, total: number): string => `${n} of ${total}`,
+    timelineNothing: 'None of your messages has that in it.',
+    /** Under the list: the same words in the panel's search, which reads what the agent said as well. */
+    timelineFurther: 'Search the answers too',
     copyBlock: 'Copy this block',
     copyReply: 'Copy the whole reply',
     /** The three dots on a card, which open everything else it can do - the phone's sheet, or the desk's menu. */

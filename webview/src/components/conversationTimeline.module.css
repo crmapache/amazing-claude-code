@@ -1,13 +1,15 @@
 /*
  * The conversation's timeline, in the gutter to the left of the feed (see ConversationTimeline).
  *
- * As wide as the feed, so that the summary can measure the room it has, and deaf to the pointer everywhere but
+ * As wide as the feed, so that the list can measure the room it has, and deaf to the pointer everywhere but
  * its own rows: the feed under it is read, selected and scrolled as if nothing lay over it.
  *
- * Under the pinned strip (19 on the feed's ladder, see .pins in feed.module.css): the summary may cover the
+ * Under the pinned strip (19 on the feed's ladder, see .pins in feed.module.css): the list may cover the
  * conversation, never the pins.
  */
 .timeline {
+  /* How wide a dot or a chevron answers the pointer, in the middle of the strip. */
+  --reach: 24px;
   position: absolute;
   inset: 0;
   z-index: 18;
@@ -35,29 +37,46 @@
   inset: 0 0 auto;
 }
 
+/*
+ * There while the list is open, under the dots, over the whole width of the strip: a dot answers the pointer in the
+ * middle of it alone (see .dotRow), and on the way from it to the list there would be a gap to fall through.
+ */
+.bridge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--acc-timeline-gutter);
+  pointer-events: auto;
+}
+
 /* A transition rather than an animation: interrupted, it carries on from wherever the dots are. */
 .sliding {
   transition: transform 180ms ease-out;
 }
 
+/*
+ * Narrower than the strip. The cards begin where the strip ends, and a pointer that slipped off one by a pixel was on
+ * a dot already: half a second later the list lay over what was being read.
+ */
 .dotRow {
   position: absolute;
-  left: 0;
+  left: calc((var(--acc-timeline-gutter) - var(--reach)) / 2);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  width: var(--reach);
   height: var(--row);
   pointer-events: auto;
 }
 
 /*
  * One element from the smallest dot to the numbered marker, so that one grows into the other. The width is a
- * minimum: a number of four digits makes a pill of the circle rather than spilling out of it.
+ * minimum: a number of four digits makes a pill of the circle rather than spilling out of it - and spills over the
+ * row, which is narrower, rather than being squeezed into it.
  */
 .dot {
   --dot: 5px;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
@@ -75,6 +94,16 @@
     box-shadow 80ms linear;
 }
 
+/*
+ * A message still on disk. A ring, and filled with the feed's own colour, or the axis would run through it; larger
+ * than a loaded one's dot, because at five pixels a ring reads as a dot.
+ */
+.dotUnloaded {
+  --dot: 8px;
+  border: 1.5px solid var(--acc-fg-ghost);
+  background: var(--acc-bg);
+}
+
 .dotPinned {
   --dot: 7px;
   background: var(--acc-warn);
@@ -83,6 +112,22 @@
 .dotHot {
   --dot: 9px;
   box-shadow: 0 0 0 4px var(--acc-line);
+}
+
+/* Not what is looked for in the list. Still there to be counted and pressed. */
+.dotFaded {
+  opacity: 0.3;
+}
+
+.dotUnloaded.dotHot {
+  --dot: 10px;
+  border-color: var(--acc-fg);
+}
+
+/* In the accent as well as pulsing: with reduced motion the colour is all that answers the press. */
+.dotUnloaded.dotWaiting {
+  border-color: var(--acc-accent);
+  animation: acc-chevron-wait 1.2s ease-in-out 300ms infinite;
 }
 
 .dotActive {
@@ -122,11 +167,11 @@
 
 .chevron {
   position: absolute;
-  left: 0;
+  left: calc((var(--acc-timeline-gutter) - var(--reach)) / 2);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--acc-timeline-gutter);
+  width: var(--reach);
   height: var(--row);
   color: var(--acc-fg-faint);
   pointer-events: auto;
@@ -148,16 +193,20 @@
 }
 
 /*
- * The summary: a line per dot, each at its dot's height. No border and no padding of its own above or below - either
- * would push the lines off the dots - so the outline is a shadow.
+ * The list of the messages. As tall as what it holds, and no taller than the feed - but no shorter than the dots
+ * either (see .line): from any one of them the pointer goes straight across to the list, and beside a dot it did not
+ * reach there was only the feed, where the list is left and closes. The outline is a shadow, so that no width of the
+ * room is spent on it.
  */
-.summary {
+.directory {
   position: absolute;
+  bottom: 8px;
   left: var(--acc-timeline-gutter);
-  --room: min(350px, calc(100% - var(--acc-timeline-gutter) - var(--acc-feed-gutter, 16px)));
-  width: max-content;
-  min-width: min(var(--widest, 140px), var(--room));
-  max-width: var(--room);
+  display: flex;
+  flex-direction: column;
+  width: min(350px, calc(100% - var(--acc-timeline-gutter) - var(--acc-feed-gutter, 16px)));
+  min-height: min(var(--tallest, 0px), 100% - 16px);
+  max-height: calc(100% - 16px);
   overflow: hidden;
   border-radius: var(--acc-r-lg);
   background: var(--acc-bg-panel);
@@ -167,21 +216,111 @@
   pointer-events: auto;
 }
 
-/* Clipped like the rail: a line leaving goes under the chevron's one, not over it. */
-.lines {
-  overflow: hidden;
+.find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--acc-line);
+  color: var(--acc-fg-faint);
+  cursor: text;
 }
 
-.line {
+.find:focus-within {
+  border-color: var(--acc-accent-line);
+  color: var(--acc-accent-light);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: 12.5px var(--acc-font);
+  color: var(--acc-fg);
+}
+
+.input::placeholder {
+  color: var(--acc-fg-faint);
+}
+
+/* Positioned: a line is brought into view by where it stands in here (see bringIntoView). */
+.list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.nothing {
+  margin: 0;
+  padding: 14px 10px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--acc-fg-dim);
+}
+
+.further {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 7px;
-  width: 100%;
-  height: var(--row);
-  padding: 0 10px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-top: 1px solid var(--acc-line);
+  font-size: 12px;
   color: var(--acc-fg-dim);
   text-align: left;
+}
+
+.further:hover {
+  color: var(--acc-fg);
+  background: var(--acc-bg-menu-hover);
+}
+
+.key {
+  flex: none;
+  font: 500 11px/1 var(--acc-mono);
+  color: var(--acc-fg-faint);
+}
+
+/*
+ * By the first of its two lines everything but the words stands, however many there are. With one line of words it is
+ * exactly as high as a dot's row, and the list is never lower than the dots of the messages in it.
+ */
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: calc((var(--row) - 1.4 * 12px) / 2) 8px;
+  border-radius: var(--acc-r-md);
+  color: var(--acc-fg);
+  text-align: left;
   transition: background-color 80ms linear;
+}
+
+.lineNumber {
+  flex: none;
+  min-width: 2ch;
+  font: 500 11px/1 var(--acc-mono);
+  color: var(--acc-fg-faint);
+  text-align: right;
+}
+
+.lineActive .lineNumber {
+  font-weight: 600;
+  color: var(--acc-accent);
+}
+
+.lineUnloaded {
+  color: var(--acc-fg-dim);
 }
 
 .lineActive {
@@ -213,13 +352,21 @@
 }
 
 .excerpt {
+  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.excerpt mark {
+  border-radius: var(--acc-r-xs);
+  background: var(--acc-warn-32);
+  color: var(--acc-warn-light);
 }
 
 .clip,
@@ -227,6 +374,14 @@
 .more,
 .pin {
   flex: none;
+}
+
+/* Drawings have no baseline of their own, and stood on the line's instead of beside its words. */
+.clip,
+.stepIcon,
+.pin {
+  align-self: flex-start;
+  margin-top: 3px;
 }
 
 .more {
@@ -249,6 +404,7 @@
   }
 
   .number,
+  .dotUnloaded.dotWaiting,
   .chevronWaiting {
     animation: none;
   }

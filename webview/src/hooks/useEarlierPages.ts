@@ -66,7 +66,11 @@ export const mayAskEarlier = (state: Pick<PanelState, 'oldestEventUuid' | 'reach
  * [request] is how this screen asks; it is read at the moment of asking rather than captured, so an
  * inline arrow at the call site does not restart anything.
  *
- * The returned handler is undefined while there is nothing to fetch, which leaves the mark a plain
+ * [loadPage] is the same press without the further pages: for somebody who goes on asking until a message they know
+ * by name is here, and to whom a page that moved the screen by one row may already be the last one needed (see the
+ * timeline's pick of a message still on disk).
+ *
+ * The returned handlers are undefined while there is nothing to fetch, which leaves the mark a plain
  * caption rather than a button: either the beginning is already on screen, or the feed is the whole
  * conversation, or an answer is still on its way (see mayAskEarlier).
  */
@@ -74,7 +78,7 @@ export const useEarlierPages = (
   state: Pick<PanelState, 'lastPageRows' | 'reachedStart' | 'oldestEventUuid' | 'earlierPages' | 'items'>,
   conversation: string,
   request: (before: string | undefined) => void,
-): { loadEarlier?: () => void; loading: boolean } => {
+): { loadEarlier?: () => void; loadPage?: () => void; loading: boolean } => {
   const [loading, setLoading] = useState(false)
   const fetched = useRef(0)
 
@@ -146,12 +150,17 @@ export const useEarlierPages = (
   )
   const ready = askable && !loading
 
-  const loadEarlier = useCallback(() => {
-    fetched.current = 0
-    awaiting.current = conversation
-    setLoading(true)
-    ask.current(before)
-  }, [before, conversation])
+  const press = useCallback(
+    (alreadyFetched: number) => {
+      fetched.current = alreadyFetched
+      awaiting.current = conversation
+      setLoading(true)
+      ask.current(before)
+    },
+    [before, conversation],
+  )
+  const loadEarlier = useCallback(() => press(0), [press])
+  const loadPage = useCallback(() => press(MAX_EXTRA_PAGES), [press])
 
-  return { loadEarlier: ready ? loadEarlier : undefined, loading }
+  return { loadEarlier: ready ? loadEarlier : undefined, loadPage: ready ? loadPage : undefined, loading }
 }

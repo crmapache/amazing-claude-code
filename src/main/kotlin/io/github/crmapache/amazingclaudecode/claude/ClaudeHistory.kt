@@ -3,6 +3,7 @@ package io.github.crmapache.amazingclaudecode.claude
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.util.io.TrashBin
 import io.github.crmapache.amazingclaudecode.scenario.ScenarioConversations
+import io.github.crmapache.amazingclaudecode.search.TranscriptText
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -460,8 +461,25 @@ internal object ClaudeHistory {
      * [promptsAbove] is how many messages of the person stand above this page (see [isPrompt]) - what the
      * panel numbers them on from without having them all. Known for the conversation's end alone, as [model]
      * is, and null wherever the reading did not cover all of it.
+     *
+     * [unloadedPrompts] is those messages themselves, oldest first, for the panel's timeline to stand a dot for
+     * each before it is loaded. The nearest to the page alone where there are too many of them (see [nearest]) or
+     * the rest lie in a fork's source - it may hold fewer than [promptsAbove] says, never others.
      */
-    data class Page(val lines: List<String>, val cursor: String?, val model: String = "", val promptsAbove: Int? = null)
+    data class Page(
+        val lines: List<String>,
+        val cursor: String?,
+        val model: String = "",
+        val promptsAbove: Int? = null,
+        val unloadedPrompts: List<UnloadedPrompt> = emptyList(),
+    )
+
+    /**
+     * A message of the person that stands above a page: the transcript's name for it, its words as one line, and
+     * which of the conversation's messages it is - counted by the pass that counted [Page.promptsAbove], and so
+     * null wherever that is.
+     */
+    data class UnloadedPrompt(val uuid: String, val text: String, val number: Int? = null)
 
     /**
      * The model that last answered in [lines], by the signature under the answer - the same field the
@@ -535,9 +553,16 @@ internal object ClaudeHistory {
     /**
      * What one pass over the file yields: the window a page is cut from, and the CLI's last word on the model.
      * [rewound] says the pass met a rewind's mark - the window may hold lines the rewind took out, and the
-     * page is read again without them (see [page]). [prompts] is counted only by a pass that reads to the end.
+     * page is read again without them (see [page]). [prompts] is counted only by a pass that reads to the end, and
+     * [named] is what the same pass read of each of them - null in the place of one there is nothing to show for.
      */
-    internal data class Tail(val window: Window, val identity: String, val rewound: Boolean = false, val prompts: Int? = null)
+    internal data class Tail(
+        val window: Window,
+        val identity: String,
+        val rewound: Boolean = false,
+        val prompts: Int? = null,
+        val named: List<UnloadedPrompt?> = emptyList(),
+    )
 
     /**
      * One pass over the transcript, for three things at once.
@@ -551,20 +576,73 @@ internal object ClaudeHistory {
      *
      * For a page asked for by a boundary the pass stops there, and what was read of the identity stops with
      * it - which is fine, because a page's model is right only for the conversation's end (see [Page]). A
-     * count that stopped there would be a wrong number rather than an old one, so there is none.
+     * count that stopped there would be a wrong number rather than an old one, so there is none. Nor are the
+     * messages looked into then: that takes parsing each of them, and a jump to a search hit asks for one page
+     * after another.
      */
     internal fun tailOf(lines: Sequence<String>, before: String?, pageSize: Int): Tail {
         var identity = ""
         var rewound = false
-        var prompts = 0
+        val named = mutableListOf<UnloadedPrompt?>()
         val read = lines.onEach { line ->
             modelIdentity(line)?.let { identity = it }
             if (!rewound && TranscriptRewinds.marks(line)) rewound = true
         }
-        val window = windowOf(candidates(read).onEach { if (isPrompt(it)) prompts++ }, before, pageSize)
+        val window = windowOf(
+            candidates(read).onEach { if (before == null && isPrompt(it)) named += unloadedPrompt(it) },
+            before,
+            pageSize,
+        )
 
-        return Tail(window, identity, rewound, prompts.takeIf { before == null })
+        return Tail(window, identity, rewound, named.size.takeIf { before == null }, named)
     }
+
+    /**
+     * What is said of a message before it is loaded, or null when it holds no words to show: the feed draws no
+     * card for such a line either, and a dot standing for it would lead nowhere.
+     */
+    private fun unloadedPrompt(line: String): UnloadedPrompt? =
+        TranscriptText.messageOf("", line)?.let { UnloadedPrompt(it.uuid, promptExcerpt(it.text)) }
+
+    /**
+     * A message as one line. The quotes over it go while there is anything under them: they are the agent's words,
+     * and a message is recognised by one's own (see promptExcerpt in feed/timeline.ts, which has the last word on
+     * how the line is drawn).
+     */
+    internal fun promptExcerpt(text: String): String {
+        val lines = text.lines()
+        val said = lines.dropWhile { it.startsWith("> ") }.joinToString(" ")
+            .ifBlank { lines.joinToString(" ") { it.removePrefix("> ") } }
+        val line = said.replace(WHITESPACE, " ").trim()
+        if (line.length <= PROMPT_EXCERPT_CHARS) return line
+
+        // Never through the middle of a pair: half an emoji is not a character.
+        val end = if (line[PROMPT_EXCERPT_CHARS - 1].isHighSurrogate()) PROMPT_EXCERPT_CHARS - 1 else PROMPT_EXCERPT_CHARS
+        return line.take(end)
+    }
+
+    /** As much as the panel looks at itself - see EXCERPT_CHARS in feed/timeline.ts. */
+    internal const val PROMPT_EXCERPT_CHARS = 200
+
+    private val WHITESPACE = Regex("\\s+")
+
+    /**
+     * The messages closest to the page, as many as fit into [MAX_UNLOADED_BYTES].
+     *
+     * They travel with the end of a replay, which goes to a phone as well, inside a relay's frame (see
+     * [MAX_PHONE_PAGE_BYTES]). The nearest are kept because they are the ones gone to first; the others get their
+     * dots as the pages between arrive.
+     */
+    internal fun nearest(prompts: List<UnloadedPrompt>): List<UnloadedPrompt> {
+        var spent = 0
+        return prompts.takeLastWhile { prompt ->
+            spent += utf8Bytes(prompt.uuid) + utf8Bytes(prompt.text)
+            spent <= MAX_UNLOADED_BYTES
+        }
+    }
+
+    /** Several times what the longest conversation measured came to: thirty-two messages, eight kilobytes. */
+    internal const val MAX_UNLOADED_BYTES = 32 * 1024
 
     /**
      * Whether this line is a message the person sent - what the panel's timeline puts a dot on and numbers.
@@ -633,7 +711,8 @@ internal object ClaudeHistory {
          * line its own file does not hold, one of the source's - is read again across the whole lineage.
          *
          * A fork's page that did not climb there says nothing of how many messages the conversation holds: what
-         * lies in the source was not counted, and a pass over the source is what this order exists to spare.
+         * lies in the source was not counted, and a pass over the source is what this order exists to spare. The
+         * messages of its own file it does name: they are the ones right above the page.
          */
         fun page(
             id: String,
@@ -730,6 +809,12 @@ internal object ClaudeHistory {
         return sliced.copy(
             model = modelOf(lastModel(sliced.lines), scanned.identity),
             promptsAbove = scanned.prompts?.minus(held),
+            // Numbered before the ones with nothing to show are dropped: those are counted all the same.
+            unloadedPrompts = nearest(
+                scanned.named.dropLast(held).mapIndexedNotNull { at, prompt ->
+                    prompt?.copy(number = (at + 1).takeIf { scanned.prompts != null })
+                },
+            ),
         )
     }
 
