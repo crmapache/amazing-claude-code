@@ -273,6 +273,7 @@ internal class RemoteAgent : Disposable {
             outbox = outbox,
             onFrame = ::receive,
             onState = ::announce,
+            onResyncSent = ::startedAgain,
             clientOf = ::httpClient,
         )
 
@@ -327,7 +328,7 @@ internal class RemoteAgent : Disposable {
      * In phase 2 the body is plain JSON. In phase 3 it is sealed, and this is the one place that
      * changes: everything below reads an application frame, and where it came from is not its business.
      */
-    private fun receive(envelope: Frame.Envelope) {
+    internal fun receive(envelope: Frame.Envelope) {
         if (envelope.type == Frame.TYPE_CONTROL) {
             // The relay's own word, and the only one it ever says. Advice, never content: it means the
             // buffer broke, so whoever is watching should ask again from their last number.
@@ -349,7 +350,13 @@ internal class RemoteAgent : Disposable {
 
                     // Ahead of handling it: the first word on new keys is the inventory, and the greeting
                     // that answers it has to find the memory already empty.
-                    if (opened.first) startedAgain(deviceId)
+                    if (opened.first) {
+                        // What still waits was sealed with the keys before these: unreadable there, and on
+                        // a paced line it would go out ahead of all the device is about to ask for. With no
+                        // keys before these - this IDE just started - there is nothing yet worth keeping.
+                        outbox.forget(deviceId)
+                        startedAgain(deviceId)
+                    }
 
                     // Weight as well as count. The rate limit further in answers "how often"; a device
                     // sending few enormous frames is the other half of the same question.
@@ -770,11 +777,20 @@ internal class RemoteAgent : Disposable {
     fun revoke(deviceId: String) {
         // Before the keys go, because it is sealed with them: the last thing this device can open, and
         // the difference between a phone that says "access was revoked here" and one that shows the
-        // same silence a switched-off machine makes. Sent on the spot rather than queued - the seal is
-        // about to stop existing.
-        farewell(deviceId)
+        // same silence a switched-off machine makes. Sealed now, because the seal is about to stop
+        // existing.
+        //
+        // The queue dropped, the farewell sealed, the keys closed and the farewell queued as one step under
+        // the queue's lock (see RemoteOutbox.retire) - the same lock everything else is sealed under. So
+        // nothing can be sealed for this device after the farewell, and nothing waiting for it from before
+        // can go out after it: the line paces itself (see SendBudget), and the farewell may have to wait
+        // its turn. Queued to jump the feed, so that no collapse can take it.
+        outbox.retire(deviceId) {
+            val goodbye = farewell(deviceId)
+            sessions.close(deviceId)
+            goodbye
+        }
 
-        sessions.close(deviceId)
         handshakes.remove(deviceId)
         resyncAsked.remove(deviceId)
         RemoteKeys.forgetDevice(state.agentId(), deviceId)
@@ -789,9 +805,11 @@ internal class RemoteAgent : Disposable {
         resyncAsked.remove(deviceId)
         volume.forget(deviceId)
         parts.forget(deviceId)
-        outbox.forget(deviceId)
         countWatchers()
         announceRemoteState()
+
+        // Last, once everything about this device is gone: a flush can wait on the socket.
+        link?.flush(::resyncFrame)
     }
 
     fun revokeAll() {
@@ -805,11 +823,18 @@ internal class RemoteAgent : Disposable {
      * it outright. What it saves is the state a person had no way out of - a live socket to the relay,
      * an IDE that answers nothing, and no way to tell being revoked from a laptop with its lid shut.
      */
-    private fun farewell(deviceId: String) {
-        val address = runCatching { Frame.decodeAddress(deviceId) }.getOrNull() ?: return
-        if (!sessions.isOpen(deviceId)) return
+    private fun farewell(deviceId: String): ByteArray? {
+        val address = runCatching { Frame.decodeAddress(deviceId) }.getOrNull() ?: return null
+        if (!sessions.isOpen(deviceId)) return null
 
-        send(address, buildJsonObject { put("p", PROTOCOL_VERSION); put("k", REVOKED) })
+        val body = buildJsonObject { put("p", PROTOCOL_VERSION); put("k", REVOKED) }
+
+        return sessions.seal(
+            deviceId,
+            to = address,
+            from = state.address(),
+            body = body.toString().toByteArray(StandardCharsets.UTF_8),
+        )
     }
 
     /** Tell every project's panel how many devices are watching it - see ClaudeSessionHub. */
@@ -869,8 +894,19 @@ internal class RemoteAgent : Disposable {
         return true
     }
 
+    /**
+     * A frame in the open - the pairing acknowledgement, a session handshake's answer, "your keys are
+     * gone", a headstone.
+     *
+     * Queued to jump the feed. Every one of them is what a device without readable keys is waiting on,
+     * and behind it in the feed stand frames sealed with keys that device no longer holds: the line paces
+     * itself (see SendBudget), so a handshake answer queued behind a catch-up waited longer than the
+     * phone does before saying "the IDE is not answering", and a collapsed queue threw it away. Jumping
+     * cannot cost the frames behind it their place either: a frame in the open has counter zero and the
+     * phone reads it before the replay window (see link.ts).
+     */
     private fun sendPlain(device: ByteArray, body: JsonObject) {
-        outbox.offer(
+        outbox.offerUrgent(
             Frame.encodeAddress(device),
             Frame.build(
                 type = Frame.TYPE_SEALED,
@@ -1033,7 +1069,7 @@ internal class RemoteAgent : Disposable {
             // than with silence: a screen waiting for something that is not coming looks like a screen
             // that is loading, forever.
             thisLogger().info("A device asked for the history of a project this agent is not offering")
-            send(device, historyBody(key, emptyList()))
+            send(device, historyBody(key, emptyList()), answer = true)
             return
         }
 
@@ -1044,7 +1080,7 @@ internal class RemoteAgent : Disposable {
                 .onFailure { thisLogger().warn("The history of a remembered project could not be read", it) }
                 .getOrDefault(emptyList())
 
-            send(device, historyBody(key, entries))
+            send(device, historyBody(key, entries), answer = true)
         }
     }
 
@@ -1200,6 +1236,8 @@ internal class RemoteAgent : Disposable {
                 if (projectKey.isNotEmpty()) put("pj", projectKey)
                 if (error.isNotEmpty()) put("error", error)
             },
+            // The phone's "opening…" waits on exactly this, and nothing else would ever end it.
+            answer = true,
         )
     }
 
@@ -1537,23 +1575,22 @@ internal class RemoteAgent : Disposable {
      * is the pairing acknowledgement itself (see [sendPlain]), which cannot be sealed because it is
      * what hands the device the key.
      */
-    private fun send(device: ByteArray, body: JsonObject) {
+    private fun send(device: ByteArray, body: JsonObject, answer: Boolean = false) {
         val deviceId = Frame.encodeAddress(device)
-        val sealed = sessions.seal(
-            deviceId,
-            to = device,
-            from = state.address(),
-            body = body.toString().toByteArray(StandardCharsets.UTF_8),
-        )
+        val bytes = body.toString().toByteArray(StandardCharsets.UTF_8)
 
-        if (sealed == null) {
+        // Sealed and queued in one step (see RemoteOutbox.offerSealed).
+        val queued = outbox.offerSealed(deviceId, answer) {
+            sessions.seal(deviceId, to = device, from = state.address(), body = bytes)
+        }
+
+        if (!queued) {
             // Not paired, or revoked while this was being prepared. Dropping it is the whole of the
             // handling: there is nobody to tell.
             thisLogger().info("Nothing to seal with for $deviceId - frame dropped")
             return
         }
 
-        outbox.offer(deviceId, sealed)
         link?.flush(::resyncFrame)
     }
 
@@ -1570,13 +1607,14 @@ internal class RemoteAgent : Disposable {
      * Sealed like anything else: a device whose session keys are not open gets nothing here - it has a
      * handshake to finish first, and that ends in a fresh subscription anyway.
      *
-     * Asked for exactly when that queue collapsed, so this is also where the memory of what the device was
-     * sent is let go (see [startedAgain]): the facts among the frames thrown away were counted as sent, and
-     * the knock the device answers this marker with would otherwise be greeted with none of them.
+     * The memory of what the device was sent is let go when this marker has actually gone out, not here
+     * (see RelayLink's onResyncSent and [startedAgain]): the facts among the frames thrown away were
+     * counted as sent, and the knock the device answers this marker with would otherwise be greeted with
+     * none of them. Not here because the marker is sealed on the first drain after the collapse and may
+     * wait behind the answers the queue kept - a fact arriving meanwhile would be counted as sent again,
+     * and dropped by the collapsed queue.
      */
     private fun resyncFrame(deviceId: String): ByteArray? {
-        startedAgain(deviceId)
-
         val address = runCatching { Frame.decodeAddress(deviceId) }.getOrNull() ?: return null
 
         return sessions.seal(
@@ -1803,7 +1841,7 @@ internal class RemoteAgent : Disposable {
         override fun answer(messages: List<String>) {
             if (link == null) return
 
-            for (device in state.devices()) queue(device.id, messages)
+            for (device in state.devices()) queue(device.id, messages, answers = true)
 
             link?.flush(::resyncFrame)
         }
@@ -1820,20 +1858,29 @@ internal class RemoteAgent : Disposable {
             if (link == null) return
             if (state.devices().none { it.id == asker }) return
 
-            queue(asker, messages)
+            queue(asker, messages, answers = true)
             link?.flush(::resyncFrame)
         }
 
-        /** Seal these messages for one device and put them in the queue out. */
-        private fun queue(deviceId: String, messages: List<String>) {
+        /**
+         * Seal these messages for one device and put them in the queue out.
+         *
+         * [answers] for what answers a question of the device's own - nothing else could bring it back
+         * if a collapse of the queue swept it away (see RemoteOutbox.offer). The outcome of an action on
+         * a machine screen arrives with the feed rather than as an answer, and is marked by its type.
+         */
+        private fun queue(deviceId: String, messages: List<String>, answers: Boolean = false) {
             if (messages.isEmpty()) return
             val device = runCatching { Frame.decodeAddress(deviceId) }.getOrNull() ?: return
 
             for (message in messages) {
                 val body = fitted(message) ?: continue
-                val sealed = sessions.seal(deviceId, to = device, from = state.address(), body = body) ?: continue
+                val answer = answers || RemoteFeed.isOutcome(message)
 
-                outbox.offer(deviceId, sealed)
+                // Sealed and queued in one step (see RemoteOutbox.offerSealed).
+                outbox.offerSealed(deviceId, answer) {
+                    sessions.seal(deviceId, to = device, from = state.address(), body = body)
+                }
             }
         }
 
@@ -1972,15 +2019,17 @@ internal class RemoteAgent : Disposable {
             // The header is what the tag covers, so the two are not the same frame: the worker on the
             // phone reads the header it received back as the additional data, and one that says
             // "envelope" where the seal said "push" opens nothing.
-            val push = sessions.seal(
-                device.id,
-                to = address,
-                from = state.address(),
-                body = body.toString().toByteArray(StandardCharsets.UTF_8),
-                type = Frame.TYPE_PUSH,
-            ) ?: continue
-
-            outbox.offerUrgent(device.id, push)
+            // Sealed and queued in one step, like everything else (see RemoteOutbox.offerSealed): sealed
+            // apart, a push could be queued after a revocation's farewell and go out behind it.
+            outbox.offerUrgentSealed(device.id) {
+                sessions.seal(
+                    device.id,
+                    to = address,
+                    from = state.address(),
+                    body = body.toString().toByteArray(StandardCharsets.UTF_8),
+                    type = Frame.TYPE_PUSH,
+                )
+            }
         }
 
         link?.flush(::resyncFrame)

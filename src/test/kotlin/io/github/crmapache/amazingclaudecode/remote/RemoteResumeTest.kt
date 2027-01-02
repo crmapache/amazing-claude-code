@@ -61,6 +61,53 @@ class RemoteResumeTest : BasePlatformTestCase() {
         assertNull(answer())
     }
 
+    /**
+     * Every connection of a phone runs on keys of its own, and the line paces itself: what was still
+     * waiting under the old ones would go out first, hundreds of frames the phone cannot open.
+     */
+    fun `test new keys drop what was sealed with the old ones`() {
+        list()
+        keepKey()
+        resume()
+        val keys = resume()
+
+        // Offered is not proven: until a frame opens under the new keys, the old ones are in use.
+        agent.outbox.offer(deviceId, "under-old-keys".toByteArray())
+        assertEquals(1, agent.outbox.size())
+
+        agent.receive(sealedByDevice(keys))
+
+        assertEquals(0, agent.outbox.size())
+    }
+
+    /** A handshake carried through on the device's side: the keys it ends up with. */
+    private fun resume(): Pairing.Session {
+        val ephemeral = RemoteKeys.generate()
+        val devicePub = RemoteKeys.encodePublic(ephemeral.public)
+        agent.sessionInit(address, buildJsonObject { put("ephemeralPub", devicePub) })
+
+        val frame = agent.outbox.drain({ null }).single().frame
+        val ack = Json.parseToJsonElement(Frame.parse(frame, frame.size).body.toString(Charsets.UTF_8)).jsonObject
+        val agentPub = ack.getValue("ephemeralPub").jsonPrimitive.content
+
+        return Pairing.resume(
+            auth = ByteArray(32),
+            ephemeralSecret = RemoteKeys.agree(ephemeral.private, RemoteKeys.decodePublic(agentPub)!!),
+            agentId = state.agentId(),
+            deviceId = deviceId,
+            agentEphemeralPub = agentPub,
+            deviceEphemeralPub = devicePub,
+        )
+    }
+
+    /** A frame of a kind the agent does not know: it opens, and nothing is queued in answer to it. */
+    private fun sealedByDevice(keys: Pairing.Session): Frame.Envelope {
+        val header = Frame.build(Frame.TYPE_SEALED, state.address(), address, 1, ByteArray(0))
+        val body = Sealing.seal(keys.toAgent, keys.noncePrefixToAgent, 1, header, """{"k":"hello"}""".toByteArray())
+        val frame = Frame.build(Frame.TYPE_SEALED, state.address(), address, 1, body)
+        return Frame.parse(frame, frame.size)
+    }
+
     private fun list() = state.remember(RemoteState.Device().apply { id = deviceId })
 
     private fun keepKey() = RemoteKeys.rememberDevice(state.agentId(), deviceId, ByteArray(32))

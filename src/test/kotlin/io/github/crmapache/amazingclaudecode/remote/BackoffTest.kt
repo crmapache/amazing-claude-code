@@ -137,6 +137,71 @@ class BackoffTest {
         assertNull(backoff.next(Backoff.Failure.DISPLACED))
     }
 
+    /**
+     * The relay closes a line over its rate with the same code as a wrong version. Read as final, a
+     * phone watching a few busy conversations switched remote access off until somebody noticed and
+     * switched it back on - seven times in two months on one machine.
+     */
+    @Test
+    fun `a line over the relay's rate is retried rather than refused`() {
+        val backoff = backoff()
+
+        // The relay's own words (relay/src/server.ts) rather than this class's constants, so that a slip
+        // in either is caught here.
+        val failure = backoff.classify(4002, hadHttpResponse = false, reason = "too many frames")
+
+        assertEquals(Backoff.Failure.RATE_LIMITED, failure)
+        assertNotNull(backoff.next(failure))
+    }
+
+    /**
+     * A newer relay says the same with the standard "try again later": still the rate limit, and still a
+     * minute's pause rather than the backoff of a relay that is down.
+     */
+    @Test
+    fun `a newer relay's try-again-later over its rate is the same limit`() {
+        val backoff = backoff()
+
+        assertEquals(Backoff.Failure.RATE_LIMITED, backoff.classify(1013, hadHttpResponse = false, reason = "too many frames"))
+        // Without the reason it is still a relay asking to be left alone, as before.
+        assertEquals(Backoff.Failure.RELAY, backoff.classify(1013, hadHttpResponse = false))
+        assertEquals(Backoff.Failure.RELAY, backoff.classify(1013, hadHttpResponse = false, reason = "restarting"))
+    }
+
+    /** Only that exact reason: any other 4002 is still a version this relay does not speak. */
+    @Test
+    fun `every other use of the shared code is still final`() {
+        val backoff = backoff()
+
+        assertEquals(Backoff.Failure.FATAL, backoff.classify(4002, hadHttpResponse = false))
+        assertEquals(Backoff.Failure.FATAL, backoff.classify(4002, hadHttpResponse = false, reason = "frames are binary"))
+        assertEquals(
+            Backoff.Failure.FATAL,
+            backoff.classify(4001, hadHttpResponse = false, reason = Backoff.RATE_LIMITED_REASON),
+        )
+    }
+
+    /**
+     * Coming straight back would bring the line into the same traffic, and a socket that opens resets
+     * the ordinary count to a second - so the pause is the relay's minute every time, not a growing one
+     * that starts again from nothing.
+     */
+    @Test
+    fun `a line over its rate waits about a minute every time`() {
+        val backoff = backoff()
+        val low = Backoff.RATE_LIMITED_PAUSE_MS * 3 / 4
+        val high = Backoff.RATE_LIMITED_PAUSE_MS * 5 / 4
+
+        // Started from a count that is not zero, so that both growing it and resetting it would show.
+        repeat(3) { backoff.next(Backoff.Failure.NETWORK) }
+
+        repeat(10) {
+            val pause = backoff.next(Backoff.Failure.RATE_LIMITED)!!
+            assertTrue(pause in low..high, "$pause")
+            assertEquals(3, backoff.attempts())
+        }
+    }
+
     @Test
     fun `a server error is read as the relay being unwell`() {
         val backoff = backoff()

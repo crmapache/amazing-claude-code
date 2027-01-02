@@ -92,6 +92,21 @@ class RemoteFeedTest {
     }
 
     /**
+     * The outcome of an action on a machine screen travels with the facts but is an answer: the queue
+     * must keep it through a collapse, and must not keep the state it changed, which a new subscription brings.
+     */
+    @Test
+    fun `the outcome of an action is told apart from the state it changed`() {
+        assertTrue(RemoteFeed.isOutcome("""{"type":"mcpActionResult","ok":true}"""))
+        assertTrue(RemoteFeed.isOutcome("""{"type":"pluginActionResult","ok":false}"""))
+        assertTrue(RemoteFeed.isOutcome("""{"type":"accountOutcome","ok":true}"""))
+
+        assertFalse(RemoteFeed.isOutcome("""{"type":"mcpServers","servers":[]}"""))
+        assertFalse(RemoteFeed.isOutcome("""{"type":"accounts","accounts":[]}"""))
+        assertFalse(RemoteFeed.isOutcome("""{"type":"event","event":{"note":"mcpActionResult"}}"""))
+    }
+
+    /**
      * `init` carries this machine's working directory, and the path is the one thing that never leaves
      * it. The list is of what may go rather than of what may not, precisely so that a message nobody
      * thought about stays where it is.

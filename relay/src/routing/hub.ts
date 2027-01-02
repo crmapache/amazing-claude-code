@@ -90,6 +90,14 @@ export class Hub {
 /** The connection was taken over by another one for the same address. */
 export const CLOSE_DISPLACED = 4009
 
+/**
+ * The connection is over its rate: come back later. The websocket standard's own code rather than
+ * CLOSE_BAD_VERSION, which it was once: an IDE reads that one as final and stayed off until somebody
+ * switched it back on, and this passes in a minute. The reason ('too many frames') is kept the same, so
+ * that an IDE knows the limit by it whichever code the relay it dialled closes with.
+ */
+export const CLOSE_TRY_AGAIN_LATER = 1013
+
 /** The wire version is not one this relay speaks. */
 export const CLOSE_BAD_VERSION = 4002
 

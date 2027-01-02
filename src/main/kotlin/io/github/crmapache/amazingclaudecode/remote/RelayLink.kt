@@ -33,6 +33,12 @@ internal class RelayLink(
     /** Frames arriving from the other side, already parsed down to the envelope. */
     private val onFrame: (Frame.Envelope) -> Unit,
     private val onState: (State) -> Unit,
+    /**
+     * A collapse marker has gone out to this device - the moment to forget what it was last sent (see
+     * RemoteAgent.resyncFrame). On the socket taking it rather than on its sealing, because the marker
+     * may wait behind the answers its queue kept.
+     */
+    private val onResyncSent: (String) -> Unit,
     private val clientOf: () -> HttpClient,
 ) {
 
@@ -55,6 +61,22 @@ internal class RelayLink(
     }
 
     private val backoff = Backoff()
+
+    /**
+     * The pace frames go out at - one budget for the whole line, because the relay counts per
+     * connection and this one connection carries every device and project (see SendBudget).
+     */
+    private val budget = SendBudget()
+
+    /** Set while a flush is scheduled for when the budget allows, so that only one ever is. */
+    private val flushPending = AtomicBoolean(false)
+
+    /**
+     * The socket whose failed send has already been given its one retry - see [flush]. A socket rather
+     * than a flag, so that a failure on a line that then dropped does not cost the next line its own
+     * retry. Only read and written inside [flush], under its lock.
+     */
+    private var retriedSocket: WebSocket? = null
 
     private val socket = AtomicReference<WebSocket?>(null)
 
@@ -94,11 +116,28 @@ internal class RelayLink(
      *
      * The JDK's client refuses a second send before the first has completed - "Send pending" - so
      * everything goes through this one place rather than from whichever thread produced the frame.
+     *
+     * No more than the budget allows (see SendBudget): what is left stays in the queue, and one flush
+     * is scheduled for when there is room again, rather than leaving it to the heartbeat twenty seconds
+     * away or to whatever happens to be sent next.
      */
     @Synchronized
     fun flush(resyncFrame: (String) -> ByteArray?) {
         val live = socket.get() ?: return
-        val waiting = outbox.drain(resyncFrame)
+
+        // Asked for no more than is waiting: credit taken and not used is not given back.
+        val waitingNow = outbox.waiting()
+        if (waitingNow == 0) {
+            return
+        }
+
+        val allowed = budget.take(minOf(waitingNow, FLUSH_BATCH))
+        if (allowed <= 0) {
+            flushLater(resyncFrame)
+            return
+        }
+
+        val waiting = outbox.drain(resyncFrame, allowed)
 
         for ((index, item) in waiting.withIndex()) {
             // A frame over the ceiling is one the relay will refuse anyway, and now that it refuses by
@@ -121,9 +160,53 @@ internal class RelayLink(
                     // client refuses outright. A conversation quietly missing a minute of itself, on a
                     // connection that never looked broken, is the worst way for this to fail.
                     outbox.putBack(waiting.subList(index, waiting.size))
+
+                    // One retry soon rather than waiting for the heartbeat: a paced catch-up now takes
+                    // seconds, and what was given back would otherwise sit for twenty of them with the
+                    // phone halfway through a restore. Only one per run of failures - a socket that is
+                    // published but refuses every send would otherwise be tried ten times a second
+                    // until something noticed it was dead.
+                    if (retriedSocket !== live && socket.get() === live && !live.isOutputClosed) {
+                        retriedSocket = live
+                        flushLater(resyncFrame)
+                    }
                     return
                 }
+
+            retriedSocket = null
+
+            if (item.kind == RemoteOutbox.Kind.RESYNC) {
+                onResyncSent(item.deviceId)
+            }
         }
+
+        if (outbox.hasWaiting()) {
+            flushLater(resyncFrame)
+        }
+    }
+
+    /**
+     * One flush for when the budget has room again.
+     *
+     * Not sooner than [FLUSH_PAUSE_MS]: the budget frees a frame every few milliseconds, and a flush
+     * per frame would be a thread hop per frame for nothing. A line that is gone by then is simply not
+     * flushed - [flush] asks for the socket first.
+     */
+    private fun flushLater(resyncFrame: (String) -> ByteArray?) {
+        if (!flushPending.compareAndSet(false, true)) {
+            return
+        }
+
+        val pause = maxOf(budget.millisUntilNext(), FLUSH_PAUSE_MS)
+
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(
+            {
+                flushPending.set(false)
+                flush(resyncFrame)
+            },
+            pause,
+            TimeUnit.MILLISECONDS,
+        )
     }
 
     /**
@@ -282,7 +365,7 @@ internal class RelayLink(
         override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? {
             socket.set(null)
             thisLogger().info("The relay closed the line: $statusCode $reason")
-            retry(backoff.classify(statusCode, hadHttpResponse = false))
+            retry(backoff.classify(statusCode, hadHttpResponse = false, reason = reason))
             return null
         }
 
@@ -301,6 +384,21 @@ internal class RelayLink(
 
         /** How long a line has to stand before a displacement counts as a new event rather than a fight. */
         const val STEADY_MS = 60_000L
+
+        /** The shortest wait before a flush the budget held back - see [flushLater]. */
+        const val FLUSH_PAUSE_MS = 100L
+
+        /**
+         * The most one flush takes from the budget. Credit is taken before the batch goes out, so a batch
+         * held up after taking it lands in the relay's next minute on top of that minute's own credit: kept
+         * small, that overlap is eighty frames rather than the whole saving (see SendBudget.BURST).
+         *
+         * A cap on one call, not a gap between calls: another flush can follow at once, so a quiet line can
+         * still hand out its whole saving within moments. It makes a single batch smaller - it does not
+         * promise the phone, which decrypts out of order against a window of 64 (see accept in
+         * webview/src/mobile/link.ts), that frames never arrive close together.
+         */
+        const val FLUSH_BATCH = 80
 
         /** The relay's own ceiling is higher; ours is what we are willing to take in. */
         const val MAX_FRAME_BYTES = 256 * 1024

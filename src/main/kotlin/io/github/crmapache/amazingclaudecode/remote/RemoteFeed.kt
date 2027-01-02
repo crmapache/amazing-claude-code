@@ -526,6 +526,18 @@ internal object RemoteFeed {
     }
 
     /**
+     * Whether this is the outcome of an action somebody took on a machine screen - an MCP server, a
+     * plugin, an account.
+     *
+     * They travel with the project's facts, but they are answers: the screen that asked waits on them,
+     * and catching up from the journal does not bring them back. So the queue keeps them through a
+     * collapse (see RemoteOutbox.offer).
+     */
+    fun isOutcome(message: String): Boolean = projectFact(message) in OUTCOMES
+
+    private val OUTCOMES = setOf("mcpActionResult", "pluginActionResult", "accountOutcome")
+
+    /**
      * Whether this message is one of the project's own facts a phone is allowed to have, and which.
      *
      * These belong to no conversation at all, so the rule above leaves them with no address and they

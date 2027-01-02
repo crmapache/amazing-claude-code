@@ -53,6 +53,9 @@ const nextFrame = async (socket: WebSocket): Promise<Buffer> => {
 const closedWith = (socket: WebSocket): Promise<number> =>
   new Promise((resolve) => socket.once('close', (code) => resolve(code)))
 
+const closedWithReason = (socket: WebSocket): Promise<{ code: number; reason: string }> =>
+  new Promise((resolve) => socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() })))
+
 describe('the relay', () => {
   let relay: Relay
   let listening: number
@@ -154,6 +157,45 @@ describe('the relay', () => {
     a.send('hello?')
 
     expect(await closedWith(a)).toEqual(4002)
+  })
+
+  /**
+   * Over its rate a line is told to come back later - not that it speaks the wrong version, which an IDE
+   * reads as final - and an IDE's line, which carries every phone it is paired with, has a ceiling of its own.
+   * Exactly at the ceiling everything still goes through; the frame past it is the one that closes.
+   */
+  it('closes a line over its rate with try-again-later, the IDE on its own ceiling', async () => {
+    const limited = createRelay(
+      { ...readConfig(), staticDir: '', logLevel: 'silent', rateFramesPerMinute: 2, agentRateFramesPerMinute: 4 },
+      () => {},
+    )
+    const port = await limited.listen(0)
+
+    try {
+      const a = await open(port, '/v1/agent', agent)
+      const d = await open(port, '/v1/device', device)
+      opened.push(a, d)
+      const agentClosed = closedWithReason(a)
+      const deviceClosed = closedWithReason(d)
+
+      // Up to each ceiling: all of it delivered, both lines still open.
+      for (let i = 0; i < 2; i++) d.send(sealed(agent, device, `d${i}`))
+      for (let i = 0; i < 4; i++) a.send(sealed(device, agent, `a${i}`))
+      for (let i = 0; i < 2; i++) expect(parse(await nextFrame(a), 256 * 1024).body.toString()).toEqual(`d${i}`)
+      for (let i = 0; i < 4; i++) expect(parse(await nextFrame(d), 256 * 1024).body.toString()).toEqual(`a${i}`)
+      expect(a.readyState).toEqual(WebSocket.OPEN)
+      expect(d.readyState).toEqual(WebSocket.OPEN)
+
+      // One past each.
+      d.send(sealed(agent, device, 'd2'))
+      expect(await deviceClosed).toEqual({ code: 1013, reason: 'too many frames' })
+      expect(a.readyState).toEqual(WebSocket.OPEN)
+
+      a.send(sealed(device, agent, 'a4'))
+      expect(await agentClosed).toEqual({ code: 1013, reason: 'too many frames' })
+    } finally {
+      limited.close()
+    }
   })
 
   it('answers a liveness probe', async () => {

@@ -5,8 +5,9 @@ import { RELAY_VERSION, type Config } from './config.js'
 import { readBody } from './http/body.js'
 import { serveStatic } from './http/static.js'
 import { Pushes, readPushKeys } from './push/push.js'
-import { CLOSE_BAD_ADDRESS, CLOSE_BAD_VERSION, Hub, type Kind } from './routing/hub.js'
+import { CLOSE_BAD_ADDRESS, CLOSE_BAD_VERSION, CLOSE_TRY_AGAIN_LATER, Hub, type Kind } from './routing/hub.js'
 import { Mailboxes } from './routing/mailbox.js'
+import { FrameAllowance } from './routing/rate.js'
 import { addressHint, decodeAddress, encodeAddress, FrameError, FrameType, parse, WIRE_VERSION } from './wire/frame.js'
 
 /**
@@ -305,10 +306,9 @@ export const createRelay = (config: Config, log: (line: string) => void): Relay 
   hub.open(address, kind, connection, Date.now())
   log(`${kind} ${addressHint(address)} connected (${hub.count()} live)`)
 
-  let frames = 0
-  const window = setInterval(() => {
-    frames = 0
-  }, 60_000)
+  // An IDE's line carries every phone and every project it has; a phone's, one conversation.
+  const rate = kind === 'agent' ? config.agentRateFramesPerMinute : config.rateFramesPerMinute
+  const allowance = new FrameAllowance(rate)
 
   connection.on('message', (data, isBinary) => {
     if (!isBinary) {
@@ -318,10 +318,9 @@ export const createRelay = (config: Config, log: (line: string) => void): Relay 
       return
     }
 
-    frames += 1
-    if (frames > config.rateFramesPerMinute) {
+    if (!allowance.take()) {
       log(`${addressHint(address)} is over its rate - closing`)
-      connection.close(CLOSE_BAD_VERSION, 'too many frames')
+      connection.close(CLOSE_TRY_AGAIN_LATER, 'too many frames')
       return
     }
 
@@ -358,7 +357,6 @@ export const createRelay = (config: Config, log: (line: string) => void): Relay 
   })
 
   connection.on('close', () => {
-    clearInterval(window)
     hub.close(address, connection)
     log(`${kind} ${addressHint(address)} left (${hub.count()} live)`)
   })

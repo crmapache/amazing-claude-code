@@ -43,6 +43,19 @@ internal class Backoff(private val random: Random = Random.Default) {
          * access away until they noticed and switched it back on by hand.
          */
         DISPLACED,
+
+        /**
+         * The relay hung up because this line sent more in its minute than it allows.
+         *
+         * An older relay says so with the same code as "the wire version is not spoken" (see
+         * [RATE_LIMITED_CODE]), and read as that it stopped the line for good: a phone watching a few busy
+         * conversations was enough to cross the limit, and remote access stayed dead until somebody
+         * switched it off and on again. The count belongs to the connection, so a new one starts from
+         * zero - but coming straight back into the same traffic would only be hung up on again, so the
+         * pause is a fixed minute rather than the network's quick retry, which a socket that opens resets
+         * to a second.
+         */
+        RATE_LIMITED,
     }
 
     private var attempts = 0
@@ -59,6 +72,10 @@ internal class Backoff(private val random: Random = Random.Default) {
             // after a few rounds the honest answer is to stop and say so rather than to churn.
             if (displacements > DISPLACED_LIMIT) return null
             return jittered(DISPLACED_PAUSE_MS)
+        }
+
+        if (failure == Failure.RATE_LIMITED) {
+            return jittered(RATE_LIMITED_PAUSE_MS)
         }
 
         attempts += 1
@@ -102,9 +119,16 @@ internal class Backoff(private val random: Random = Random.Default) {
      * The codes above 4000 are this relay's own (see relay/src/routing/hub.ts): they are the cases
      * where the server has looked at the request and decided against it, and no amount of trying again
      * will change its mind.
+     *
+     * One exception, told apart by the close reason because the code is shared: the relay's rate limit
+     * (see [Failure.RATE_LIMITED]). Only that exact reason - any other 4002 is still final. A relay that
+     * says it with the standard "try again later" ([TRY_AGAIN_LATER]) and the same reason is the same
+     * limit, and waits the same minute rather than the relay-is-down backoff.
      */
-    fun classify(closeCode: Int, hadHttpResponse: Boolean, httpStatus: Int = 0): Failure = when {
+    fun classify(closeCode: Int, hadHttpResponse: Boolean, httpStatus: Int = 0, reason: String = ""): Failure = when {
         closeCode == DISPLACED -> Failure.DISPLACED
+        reason == RATE_LIMITED_REASON && (closeCode == RATE_LIMITED_CODE || closeCode == TRY_AGAIN_LATER) ->
+            Failure.RATE_LIMITED
         closeCode in FATAL_CODES -> Failure.FATAL
         hadHttpResponse && httpStatus >= 500 -> Failure.RELAY
         hadHttpResponse && httpStatus == 429 -> Failure.RELAY
@@ -139,6 +163,18 @@ internal class Backoff(private val random: Random = Random.Default) {
          * minute rather than hammering the relay, short enough that a stale socket costs one pause.
          */
         const val DISPLACED_PAUSE_MS = 5_000L
+
+        /**
+         * The code the relay closed with when a line was over its rate - shared with a wrong version. A
+         * relay from before the fix still says this; a newer one says [TRY_AGAIN_LATER].
+         */
+        const val RATE_LIMITED_CODE = 4002
+
+        /** What tells the rate limit apart from a wrong version (see relay/src/server.ts). */
+        const val RATE_LIMITED_REASON = "too many frames"
+
+        /** What the relay counts over, a minute: a line that comes back sooner comes back into the same traffic. */
+        const val RATE_LIMITED_PAUSE_MS = 60_000L
 
         /** Address refused, version not spoken. */
         val FATAL_CODES = setOf(4001, 4002)

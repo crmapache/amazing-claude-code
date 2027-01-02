@@ -155,7 +155,8 @@ that host is a different origin, so the keys of the public pairing are not there
 | `RELAY_MAILBOX_TTL_SECONDS` | `120` | How long a frame waits for a side that dropped |
 | `RELAY_MAILBOX_MAX_FRAMES` | `200` | Per address; past it the buffer is replaced by a "resynchronise" note |
 | `RELAY_MAILBOX_MAX_BYTES` | `4194304` | The same, by weight |
-| `RELAY_RATE_FRAMES_PER_MINUTE` | `6000` | A ceiling against a stuck loop, not a quota |
+| `RELAY_RATE_FRAMES_PER_MINUTE` | `6000` | Frames a minute on a phone's connection. A ceiling against a stuck loop, not a quota; it refills as time passes rather than all at once, and past it the connection is closed with 1013 `too many frames` |
+| `RELAY_AGENT_RATE_FRAMES_PER_MINUTE` | the phone's | The same for an IDE's connection, which carries every paired phone and every open project at once. Unset, it follows `RELAY_RATE_FRAMES_PER_MINUTE`; raise it on purpose (e.g. `12000`) - which connection is an IDE's is said by its path, not proven. Below `4800`, the pace the plugin keeps, a busy IDE is closed now and then and comes back a minute later |
 | `RELAY_MAX_CONNECTIONS_PER_IP` | `32` | Sockets from one caller. Counted only when this server can see who called - behind a proxy that does not say, every caller looks like the proxy |
 | `RELAY_MAX_CONNECTIONS` | `2000` | Sockets in total. The ceiling that holds whoever is in front of this server |
 | `RELAY_ALLOWED_ORIGINS` | — | Browser origins that may open a socket, comma separated. Empty means "the one this server serves the client from"; the plugin sends no origin and is never turned away |

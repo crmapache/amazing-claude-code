@@ -31,8 +31,21 @@ export interface Config {
   mailboxTtlMs: number
   mailboxMaxFrames: number
   mailboxMaxBytes: number
-  /** Frames per minute per connection. A ceiling against a stuck loop, not a quota. */
+  /** Frames per minute per phone's connection. A ceiling against a stuck loop, not a quota (see FrameAllowance). */
   rateFramesPerMinute: number
+  /**
+   * The same for an IDE's connection, which is one line for every phone paired with it and every
+   * project open in it: a catch-up for each conversation a phone opens rides on top of the live
+   * traffic of all of them. Held to a phone's number, a busy evening crossed it (see the plugin's
+   * SendBudget, which keeps under the default either way).
+   *
+   * Unset, it is the phone's number - which is what the one setting meant for every connection before
+   * there were two, so a relay that tuned it keeps its limits on upgrade. Raised on purpose, not by
+   * default: which line is an IDE's is said by the path it dialled, not proven, so a higher ceiling here
+   * is one anybody can ask for. Below 4800 - the plugin's own steady pace - a busy IDE is closed and comes
+   * back a minute later, over and over.
+   */
+  agentRateFramesPerMinute: number
   /**
    * Sockets from one address. Counted only when this server can see a real address: behind a proxy
    * that does not say who called, every caller looks like the proxy, and a limit that buckets the
@@ -55,25 +68,30 @@ export interface Config {
   logLevel: 'silent' | 'info'
 }
 
-export const readConfig = (): Config => ({
-  // Railway and every other host of this kind name the port this way.
-  port: number('PORT', 8080),
-  maxFrameBytes: number('RELAY_MAX_FRAME_BYTES', 256 * 1024),
-  subscribeMaxBytes: number('RELAY_SUBSCRIBE_MAX_BYTES', 8 * 1024),
-  maxSubscriptions: number('RELAY_MAX_SUBSCRIPTIONS', 10_000),
-  mailboxTtlMs: number('RELAY_MAILBOX_TTL_SECONDS', 120) * 1000,
-  mailboxMaxFrames: number('RELAY_MAILBOX_MAX_FRAMES', 200),
-  mailboxMaxBytes: number('RELAY_MAILBOX_MAX_BYTES', 4 * 1024 * 1024),
-  rateFramesPerMinute: number('RELAY_RATE_FRAMES_PER_MINUTE', 6000),
-  maxConnectionsPerIp: number('RELAY_MAX_CONNECTIONS_PER_IP', 32),
-  maxConnections: number('RELAY_MAX_CONNECTIONS', 2000),
-  allowedOrigins: (process.env.RELAY_ALLOWED_ORIGINS ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-  staticDir: process.env.RELAY_STATIC_DIR ?? './public',
-  logLevel: process.env.RELAY_LOG_LEVEL === 'silent' ? 'silent' : 'info',
-})
+export const readConfig = (): Config => {
+  const rateFramesPerMinute = number('RELAY_RATE_FRAMES_PER_MINUTE', 6000)
+
+  return {
+    // Railway and every other host of this kind name the port this way.
+    port: number('PORT', 8080),
+    maxFrameBytes: number('RELAY_MAX_FRAME_BYTES', 256 * 1024),
+    subscribeMaxBytes: number('RELAY_SUBSCRIBE_MAX_BYTES', 8 * 1024),
+    maxSubscriptions: number('RELAY_MAX_SUBSCRIPTIONS', 10_000),
+    mailboxTtlMs: number('RELAY_MAILBOX_TTL_SECONDS', 120) * 1000,
+    mailboxMaxFrames: number('RELAY_MAILBOX_MAX_FRAMES', 200),
+    mailboxMaxBytes: number('RELAY_MAILBOX_MAX_BYTES', 4 * 1024 * 1024),
+    rateFramesPerMinute,
+    agentRateFramesPerMinute: number('RELAY_AGENT_RATE_FRAMES_PER_MINUTE', rateFramesPerMinute),
+    maxConnectionsPerIp: number('RELAY_MAX_CONNECTIONS_PER_IP', 32),
+    maxConnections: number('RELAY_MAX_CONNECTIONS', 2000),
+    allowedOrigins: (process.env.RELAY_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    staticDir: process.env.RELAY_STATIC_DIR ?? './public',
+    logLevel: process.env.RELAY_LOG_LEVEL === 'silent' ? 'silent' : 'info',
+  }
+}
 
 /**
  * The relay's own version and what it speaks, for the plugin to read before it tries to connect. A
